@@ -2,7 +2,7 @@
 "(Default)" = "(Standard)";
 
 /* Displayed when shell utility is not installed */
-"<Not installed>" = "<Not installed>";
+"<Not installed>" = "<Ikke installeret>";
 
 /* Blockquote toolbar button */
 "Blockquote" = "Citat";
@@ -145,3 +145,20 @@
 "This file has been changed by another application. Do you want to discard your changes?" = "Denne fil er blevet ændret af et andet program. Vil du kassere dine ændringer?";
 "Discard" = "Kassér";
 "Keep" = "Behold";
+
+/* Shell utility installation (Issue #38) */
+"Installation Failed" = "Installation mislykkedes";
+"Installation Successful" = "Installation gennemført";
+"Installation Successful - PATH Setup Required" = "Installation gennemført - PATH-opsætning påkrævet";
+"Uninstallation Failed" = "Afinstallation mislykkedes";
+"Uninstallation Successful" = "Afinstallation gennemført";
+"The shell utility could not be found in the application bundle." = "Shell-værktøjet kunne ikke findes i programpakken.";
+"The macdown shell utility has been installed successfully." = "Macdown shell-værktøjet er blevet installeret.";
+"The shell utility could not be installed: %@" = "Shell-værktøjet kunne ikke installeres: %@";
+"The macdown shell utility has been removed successfully." = "Macdown shell-værktøjet er blevet fjernet.";
+"The shell utility could not be removed: %@" = "Shell-værktøjet kunne ikke fjernes: %@";
+"Could not create directory %@: %@" = "Kunne ikke oprette mappe %@: %@";
+"A file exists at this location" = "Der findes allerede en fil på denne placering";
+"Source file does not exist" = "Kildefilen findes ikke";
+"A file already exists at the installation path" = "Der findes allerede en fil på installationsstien";
+"The macdown shell utility has been installed to %@.\n\nTo use it from Terminal, add this line to your shell configuration file (~/.zshrc or ~/.bash_profile):\n\n    export PATH=\"$HOME/.local/bin:$PATH\"" = "Macdown shell-værktøjet er blevet installeret i %@.\n\nFor at bruge det fra Terminal, tilføj denne linje til din shell-konfigurationsfil (~/.zshrc eller ~/.bash_profile):\n\n    export PATH=\"$HOME/.local/bin:$PATH\"";
