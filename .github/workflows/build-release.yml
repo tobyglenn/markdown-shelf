@@ -28,11 +28,24 @@ jobs:
       - name: Verify universal binary
         run: |
           echo "🔍 Verifying architectures..."
-          LIPO_OUTPUT=$(lipo -info build/"Markdown Shelf.app"/Contents/MacOS/MarkdownShelf*)
+          APP_BUNDLE="build/Markdown Shelf.app"
+          APP_EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP_BUNDLE/Contents/Info.plist")
+          case "$APP_EXECUTABLE" in
+            ""|.|..|*/*)
+              echo "::error::Invalid CFBundleExecutable in app bundle"
+              exit 1
+              ;;
+          esac
+          BINARY_PATH="$APP_BUNDLE/Contents/MacOS/$APP_EXECUTABLE"
+          if [[ ! -f "$BINARY_PATH" || ! -x "$BINARY_PATH" ]]; then
+            echo "::error::App executable not found or not executable: $BINARY_PATH"
+            exit 1
+          fi
+          LIPO_OUTPUT=$(lipo -archs "$BINARY_PATH")
           echo "$LIPO_OUTPUT"
 
           # Verify it's a universal binary (check for both architectures)
-          if echo "$LIPO_OUTPUT" | grep -q "arm64" && echo "$LIPO_OUTPUT" | grep -q "x86_64"; then
+          if echo "$LIPO_OUTPUT" | grep -qw "arm64" && echo "$LIPO_OUTPUT" | grep -qw "x86_64"; then
             echo "✅ Confirmed: Universal binary (arm64 + x86_64)"
           else
             echo "::error::Build is not a universal binary!"
