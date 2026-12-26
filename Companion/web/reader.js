@@ -22,6 +22,7 @@ function slug(text, used) {
  * options.assets: address that relative image paths are appended to.
  * options.links: address that relative link paths are appended to.
  * options.scale: text size multiplier.
+ * options.stay: keep the reading position, for a newer version of the same document.
  */
 function showMarkdown(text, options = {}) {
   const page = document.getElementById("document");
@@ -70,9 +71,10 @@ function showMarkdown(text, options = {}) {
     if (window.hljs.getLanguage(language)) window.hljs.highlightElement(code);
   }
 
+  const top = options.stay ? window.scrollY : 0;
   page.replaceChildren(clean);
   setScale(options.scale || 1);
-  window.scrollTo(0, 0);
+  window.scrollTo(0, top);
   return document.querySelector("h1")?.textContent || "";
 }
 

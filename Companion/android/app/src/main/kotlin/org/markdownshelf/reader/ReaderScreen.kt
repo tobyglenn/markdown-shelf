@@ -73,15 +73,19 @@ fun ReaderScreen(library: Library, source: Source) {
         })
     }
     DisposableEffect(page) { onDispose { page.view.destroy() } }
-    LaunchedEffect(page, attempts) {
+    LaunchedEffect(page, attempts, library.stamp(source)) {
+        val updating = document != null
         problem = null
-        problem = attempt {
+        val failure = attempt {
             if (document == null) library.saved(source)?.let { page.show(it.text, library.scale); document = it }
             val loaded = library.load(source)
-            if (loaded.text != document?.text) page.show(loaded.text, library.scale)
+            if (loaded.text != document?.text) page.show(loaded.text, library.scale, stay = document != null)
             document = loaded
         }
-        if (problem != null) document = null
+        if (failure != null && !updating) { // Otherwise keep showing what is already on screen.
+            problem = failure
+            document = null
+        }
     }
     LaunchedEffect(page, library.scale) { page.setScale(library.scale) }
 
@@ -173,9 +177,9 @@ class ReaderPage(
         loadUrl(START)
     }
 
-    suspend fun show(text: String, scale: Float) {
+    suspend fun show(text: String, scale: Float, stay: Boolean = false) {
         loaded.await()
-        val options = JSONObject().put("assets", ASSETS).put("links", LINKS).put("scale", scale.toDouble())
+        val options = JSONObject().put("assets", ASSETS).put("links", LINKS).put("scale", scale.toDouble()).put("stay", stay)
         evaluate("showMarkdown(${JSONObject.quote(text)}, $options)")
     }
 
