@@ -41,6 +41,12 @@ actor ShelfClient {
         link = nil
     }
 
+    /// Gives up on a connection that may have died in the background, so the next request opens a new one at once.
+    func restart() {
+        failedAt = nil
+        disconnect()
+    }
+
     private func perform(_ op: String, _ fields: [String: String]) async throws -> ShelfMessage {
         let message = ShelfMessage(header: fields.merging(["op": op]) { a, _ in a })
         if let open = link {

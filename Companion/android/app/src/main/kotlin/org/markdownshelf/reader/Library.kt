@@ -9,6 +9,7 @@ import android.util.AtomicFile
 import android.webkit.MimeTypeMap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -25,6 +26,8 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -67,6 +70,8 @@ data class PairedMac(
     val recents: List<ShelfItem> = emptyList(),
     val folders: List<ShelfItem> = emptyList(),
     val state: MacState = MacState.Idle,
+    /** Goes up each time the Mac is reached again, when open documents may be out of date. */
+    val visits: Int = 0,
 )
 
 class LoadedDocument(val text: String, val isSavedCopy: Boolean = false)
@@ -89,6 +94,10 @@ class Library(application: Application) : AndroidViewModel(application) {
     var github by mutableStateOf(files.json("github.json")?.optJSONArray("files")
         ?.let { list -> List(list.length()) { GitHubLocation.fromJson(list.getJSONObject(it)) } }.orEmpty())
         private set
+    /** Goes up after every successful check, so an open folder knows when to look again. */
+    var checks by mutableIntStateOf(0)
+        private set
+    private val watchers = mutableMapOf<String, Job>()
     private var savedScale by mutableFloatStateOf(preferences.getFloat("scale", 1f))
     var scale: Float
         get() = savedScale
@@ -110,9 +119,11 @@ class Library(application: Application) : AndroidViewModel(application) {
         macs = macs.filter { it.pairing.sid != pairing.sid } + PairedMac(pairing)
         store.save(macs.map { it.pairing })
         refresh(pairing.sid)
+        watch(pairing.sid)
     }
 
     fun forget(server: String) {
+        watchers.remove(server)?.cancel()
         clients.remove(server)?.let { viewModelScope.launch { it.disconnect() } }
         macs = macs.filter { it.pairing.sid != server }
         store.save(macs.map { it.pairing })
@@ -121,26 +132,63 @@ class Library(application: Application) : AndroidViewModel(application) {
 
     fun refreshAll() = macs.forEach { mac -> viewModelScope.launch { refresh(mac.pairing.sid) } }
 
+    /** Looks for new files for as long as the app is on screen. */
+    fun startWatching() = macs.forEach { watch(it.pairing.sid) }
+
+    fun stopWatching() {
+        watchers.values.forEach { it.cancel() }
+        watchers.clear()
+    }
+
+    private fun watch(server: String) {
+        val job = viewModelScope.launch {
+            clients[server]?.restart()
+            var arriving = true
+            var pause = 500L
+            while (true) {
+                // Wi-Fi is often not back yet right after unlocking, so the first tries come quickly.
+                if (refresh(server, quietly = true, arriving)) {
+                    arriving = false
+                    pause = 5_000
+                } else pause = minOf(pause * 2, 5_000)
+                delay(pause)
+            }
+        }
+        watchers.put(server, job)?.cancel()
+    }
+
+    /** Changes when an open document may have changed on its Mac. */
+    fun stamp(source: Source): Any? = (source as? Source.Mac)?.let { document ->
+        macs.firstOrNull { it.pairing.sid == document.server }?.let { mac -> mac.visits to mac.recents.firstOrNull { it.id == document.id }?.modified }
+    }
+
     private fun update(server: String, change: (PairedMac) -> PairedMac) {
         macs = macs.map { if (it.pairing.sid == server) change(it) else it }
     }
 
-    suspend fun refresh(server: String) {
-        update(server) { it.copy(state = MacState.Loading) }
+    /** Returns whether the Mac answered. */
+    suspend fun refresh(server: String, quietly: Boolean = false, arriving: Boolean = true): Boolean {
+        val before = macs.firstOrNull { it.pairing.sid == server } ?: return false
+        if (!quietly) update(server) { it.copy(state = MacState.Loading) }
         try {
             val client = client(server)
+            if (before.state == MacState.Offline) client.restart()
             val recents = ShelfItem.list(client.request("recents").header.optJSONArray("items"))
             val folders = ShelfItem.list(client.request("roots").header.optJSONArray("items")).map { it.copy(isFolder = true) }
-            update(server) { it.copy(recents = recents, folders = folders, state = MacState.Online) }
-            withContext(Dispatchers.IO) {
+            val returned = arriving || before.state != MacState.Online
+            update(server) { it.copy(recents = recents, folders = folders, state = MacState.Online, visits = if (returned) it.visits + 1 else it.visits) }
+            checks++
+            if (returned || recents != before.recents || folders != before.folders) withContext(Dispatchers.IO) {
                 files.write("$server/index.json", JSONObject().put("recents", JSONArray(recents.map { it.toJson() }))
                     .put("folders", JSONArray(folders.map { it.toJson() })).toString().toByteArray())
                 saveCopies(recents, server, client)
             }
+            return true
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
             update(server) { it.copy(state = MacState.Offline) }
+            return false
         }
     }
 
