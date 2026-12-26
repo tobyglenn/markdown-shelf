@@ -15,7 +15,6 @@
 		A4F15681E865CBDD473B6435 /* ShelfClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04D583E6432F46443D992AFE /* ShelfClient.swift */; };
 		B463E0CEDD2ED39F31267F09 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6A2649C4CD69333D60330B4E /* Assets.xcassets */; };
 		B74BC74AA184A402546858BC /* ShelfChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC21717ABFC048ABE0A8B26B /* ShelfChannel.swift */; };
-		D0A34FDD6D8668170FBDA76D /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A3B2DC42280559F88963EE9F /* Foundation.framework */; };
 		DA490C40AFF5CFE7F2FAAB9C /* ShelfApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC10FD9F9A43BAEF411BECD5 /* ShelfApp.swift */; };
 		F9029689D9D1D24E7C803912 /* web in Resources */ = {isa = PBXBuildFile; fileRef = 557DA252DA113E00B2239727 /* web */; };
 		FDF45A297DE0EF1D7BB30B73 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 16D938AAB6D6F1F0314BBD3D /* PrivacyInfo.xcprivacy */; };
@@ -31,7 +30,6 @@
 		67CCCB9559B3F07C74582F40 /* GitHub.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = GitHub.swift; sourceTree = "<group>"; };
 		6A2649C4CD69333D60330B4E /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		9D2598AF889D04DE653A9418 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		A3B2DC42280559F88963EE9F /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		AF06A4AF04536E7DB4906ED4 /* HomeView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HomeView.swift; sourceTree = "<group>"; };
 		E65C4FF730CAD6F8C5D01C97 /* Library.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Library.swift; sourceTree = "<group>"; };
 		FC10FD9F9A43BAEF411BECD5 /* ShelfApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShelfApp.swift; sourceTree = "<group>"; };
@@ -43,7 +41,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				D0A34FDD6D8668170FBDA76D /* Foundation.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -64,7 +61,6 @@
 		3DA081572EBDE7E29FB453D0 /* iOS */ = {
 			isa = PBXGroup;
 			children = (
-				A3B2DC42280559F88963EE9F /* Foundation.framework */,
 			);
 			name = iOS;
 			sourceTree = "<group>";
@@ -197,6 +193,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				"ASSETCATALOG_COMPILER_APPICON_NAME[sdk=xros*]" = AppIconVision;
+				"ASSETCATALOG_COMPILER_APPICON_NAME[sdk=xrsimulator*]" = AppIconVision;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
@@ -213,9 +211,11 @@
 				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = org.markdownshelf.reader;
 				PRODUCT_NAME = MarkdownShelf;
-				SDKROOT = iphoneos;
+				SDKROOT = auto;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator xros xrsimulator";
+				TARGETED_DEVICE_FAMILY = "1,2,7";
+				XROS_DEPLOYMENT_TARGET = 1.0;
 				VALIDATE_PRODUCT = YES;
 			};
 			name = Release;
@@ -339,6 +339,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				"ASSETCATALOG_COMPILER_APPICON_NAME[sdk=xros*]" = AppIconVision;
+				"ASSETCATALOG_COMPILER_APPICON_NAME[sdk=xrsimulator*]" = AppIconVision;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CLANG_ENABLE_OBJC_WEAK = NO;
 				CODE_SIGN_STYLE = Automatic;
@@ -355,9 +357,11 @@
 				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = org.markdownshelf.reader;
 				PRODUCT_NAME = MarkdownShelf;
-				SDKROOT = iphoneos;
+				SDKROOT = auto;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator xros xrsimulator";
+				TARGETED_DEVICE_FAMILY = "1,2,7";
+				XROS_DEPLOYMENT_TARGET = 1.0;
 			};
 			name = Debug;
 		};

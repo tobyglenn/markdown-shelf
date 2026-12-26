@@ -1,5 +1,7 @@
-import AVFoundation
 import SwiftUI
+#if !os(visionOS)
+import AVFoundation
+#endif
 
 struct PairView: View {
     @Environment(Library.self) private var library
@@ -7,11 +9,21 @@ struct PairView: View {
     @State private var code = ""
     @State private var message: String?
     @State private var busy = false
-    @State private var camera = AVCaptureDevice.default(for: .video) != nil
+    @State private var camera = Self.hasCamera
+
+    /// Apps on Apple Vision Pro can’t use the camera, so the code is pasted there.
+    private static var hasCamera: Bool {
+        #if os(visionOS)
+        false
+        #else
+        AVCaptureDevice.default(for: .video) != nil
+        #endif
+    }
 
     var body: some View {
         NavigationStack {
             Form {
+                #if !os(visionOS)
                 if camera {
                     Section {
                         Scanner(found: pair, denied: { camera = false })
@@ -19,12 +31,19 @@ struct PairView: View {
                             .accessibilityLabel("Camera for scanning the pairing code")
                     } footer: { Text("On your Mac, choose File > Read on Your Phone, then point the camera at the code.") }
                 }
+                #endif
                 Section {
                     TextField("Pairing code", text: $code)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .submitLabel(.go).onSubmit { pair(code) }
+                    if !camera {
+                        PasteButton(payloadType: String.self) { copied in
+                            code = copied.first ?? ""
+                            pair(code)
+                        }
+                    }
                 } header: { Text(camera ? "Or paste the code" : "Paste the code") } footer: {
-                    Text(message ?? "Use Copy Code on your Mac and send it to this phone.")
+                    Text(message ?? instructions)
                         .foregroundStyle(message == nil ? Color.secondary : Color.red)
                 }
                 if busy { ProgressView("Connecting to your Mac…") }
@@ -36,6 +55,14 @@ struct PairView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Pair") { pair(code) }.disabled(code.isEmpty || busy) }
             }
         }
+    }
+
+    private var instructions: String {
+        #if os(visionOS)
+        "On your Mac, choose File > Read on Your Phone and click Copy Code. If both devices use the same Apple Account, you can paste it here."
+        #else
+        "Use Copy Code on your Mac and send it to this device."
+        #endif
     }
 
     private func pair(_ text: String) {
@@ -52,6 +79,7 @@ struct PairView: View {
     }
 }
 
+#if !os(visionOS)
 private struct Scanner: UIViewControllerRepresentable {
     var found: (String) -> Void
     var denied: () -> Void
@@ -115,3 +143,4 @@ private struct Scanner: UIViewControllerRepresentable {
         }
     }
 }
+#endif

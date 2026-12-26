@@ -6,7 +6,7 @@ struct ReaderView: View {
     @Environment(\.openURL) private var openURL
     @AppStorage("textScale") private var scale = 1.0
     var source: DocumentSource
-    @Binding var path: NavigationPath
+    var open: (DocumentSource) -> Void
     @State private var page = ReaderPage()
     @State private var document: LoadedDocument?
     @State private var problem: String?
@@ -26,7 +26,7 @@ struct ReaderView: View {
             }
             .safeAreaInset(edge: .top) {
                 if document?.isSavedCopy == true {
-                    Text("Showing the copy saved on this phone").font(.footnote).foregroundStyle(.secondary)
+                    Text("Showing the copy saved on this device").font(.footnote).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity).padding(.vertical, 6).background(.bar)
                 }
             }
@@ -61,7 +61,7 @@ struct ReaderView: View {
                 page.openWeb = { openURL($0) }
                 page.openDocument = { target in
                     Task {
-                        do { path.append(try await library.linked(target, from: source)) } catch { linkProblem = error.shelfMessage }
+                        do { open(try await library.linked(target, from: source)) } catch { linkProblem = error.shelfMessage }
                     }
                 }
                 if document == nil { await load() }

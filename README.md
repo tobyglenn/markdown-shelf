@@ -1,6 +1,6 @@
 # Markdown Shelf
 
-Markdown Shelf is a free, open source Markdown editor for the Mac, with companion apps that read your recent documents on an iPhone, iPad or Android phone.
+Markdown Shelf is a free, open source Markdown editor for the Mac, with companion apps that read your recent documents on an iPhone, iPad, Apple Vision Pro or Android phone.
 
 It is built on [MacDown 3000](https://github.com/schuyler/macdown3000) by Schuyler Erle, which continues [MacDown](https://github.com/MacDownApp/macdown) by Tzu-ping Chung, which was inspired by [Mou](https://web.archive.org/web/20170109190855/http://25.io/mou/) by Chen Luo. See [Credits](#credits).
 
@@ -18,7 +18,7 @@ It is built on [MacDown 3000](https://github.com/schuyler/macdown3000) by Schuyl
 - **Quick Look** previews of Markdown files in Finder
 - Editor themes, preview styles, auto-completion and Jekyll front matter
 
-### On your phone
+### On your phone, iPad or Vision Pro
 
 - Read the documents and project folders you opened on your Mac, straight over your own network
 - No account and no server; the connection is encrypted and the phone can never change a file
@@ -30,7 +30,7 @@ See [Companion/README.md](Companion/README.md) for how to pair a phone and build
 ## Requirements
 
 - macOS 11 or later, on Apple silicon or Intel. Builds made with Xcode 27 need macOS 12 or later.
-- iOS or iPadOS 17 or later
+- iOS or iPadOS 17 or later, or visionOS 1 or later
 - Android 8 or later
 
 ## Building the Mac app

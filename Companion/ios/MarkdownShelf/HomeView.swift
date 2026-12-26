@@ -1,5 +1,10 @@
 import SwiftUI
 
+/// Somewhere the reader can go. Folders lead to documents, and documents only to other documents.
+enum Place: Hashable {
+    case folder(FolderPlace), document(DocumentSource)
+}
+
 struct HomeView: View {
     private enum Sheet: Identifiable {
         case pair, github, credits
@@ -8,7 +13,9 @@ struct HomeView: View {
 
     @Environment(Library.self) private var library
     @Environment(\.scenePhase) private var phase
-    @State private var path = NavigationPath()
+    @Environment(\.horizontalSizeClass) private var width
+    @State private var folders: [FolderPlace] = []
+    @State private var documents: [DocumentSource] = []
     @State private var sheet: Sheet?
     @State private var search = ""
     @State private var offered: ShelfPairing?
@@ -16,32 +23,11 @@ struct HomeView: View {
     @State private var connecting = false
 
     var body: some View {
-        NavigationStack(path: $path) {
-            List {
-                ForEach(library.macs) { MacSections(mac: $0, search: search) }
-                if !library.github.isEmpty { githubSection }
-            }
-            .overlay {
-                if connecting { ProgressView("Connecting to your Mac…") }
-                else if library.macs.isEmpty && library.github.isEmpty { welcome }
-            }
-            .navigationTitle("Markdown Shelf")
-            .searchable(text: $search, prompt: "Find a file")
-            .refreshable { await library.refreshAll() }
-            .toolbar {
-                Menu("Add", systemImage: "plus") {
-                    Button("Pair a Mac", systemImage: "qrcode.viewfinder") { sheet = .pair }
-                    Button("Open from GitHub", systemImage: "link") { sheet = .github }
-                    Button("Credits", systemImage: "info.circle") { sheet = .credits }
-                }
-            }
-            .navigationDestination(for: DocumentSource.self) { ReaderView(source: $0, path: $path).id($0) }
-            .navigationDestination(for: FolderPlace.self) { FolderView(place: $0) }
-        }
+        layout
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .pair: PairView()
-            case .github: GitHubView { path.append(DocumentSource.github($0)) }
+            case .github: GitHubView { documents = [.github($0)] }
             case .credits: CreditsView()
             }
         }
@@ -67,10 +53,75 @@ struct HomeView: View {
         } message: { Text($0) }
     }
 
+    /// One screen at a time on a phone. On wider screens the files stay beside the document.
+    @ViewBuilder private var layout: some View {
+        if width == .regular {
+            NavigationSplitView {
+                NavigationStack(path: Binding(get: { folders.map(Place.folder) }, set: { go(to: $0 + documents.map(Place.document)) })) {
+                    files.navigationDestination(for: Place.self, destination: screen)
+                }
+                .environment(\.shownDocument, Binding(get: { documents.first }, set: { documents = [$0].compactMap { $0 } }))
+            } detail: {
+                NavigationStack(path: Binding(get: { documents.dropFirst().map(Place.document) },
+                                              set: { go(to: folders.map(Place.folder) + documents.prefix(1).map(Place.document) + $0) })) {
+                    Group {
+                        if let first = documents.first {
+                            reader(first)
+                        } else {
+                            ContentUnavailableView("Choose a file to read", systemImage: "doc.text")
+                        }
+                    }
+                    .navigationDestination(for: Place.self, destination: screen)
+                }
+            }
+        } else {
+            NavigationStack(path: Binding(get: { folders.map(Place.folder) + documents.map(Place.document) }, set: go)) {
+                files.navigationDestination(for: Place.self, destination: screen)
+            }
+        }
+    }
+
+    private func go(to places: [Place]) {
+        folders = places.compactMap { if case .folder(let folder) = $0 { folder } else { nil } }
+        documents = places.compactMap { if case .document(let source) = $0 { source } else { nil } }
+    }
+
+    @ViewBuilder private func screen(_ place: Place) -> some View {
+        switch place {
+        case .folder(let folder): FolderView(place: folder)
+        case .document(let source): reader(source)
+        }
+    }
+
+    private func reader(_ source: DocumentSource) -> some View {
+        ReaderView(source: source) { documents.append($0) }.id(source)
+    }
+
+    private var files: some View {
+        List {
+            ForEach(library.macs) { MacSections(mac: $0, search: search) }
+            if !library.github.isEmpty { githubSection }
+        }
+        .overlay {
+            if connecting { ProgressView("Connecting to your Mac…") }
+            else if library.macs.isEmpty && library.github.isEmpty { welcome }
+        }
+        .navigationTitle("Markdown Shelf")
+        .searchable(text: $search, prompt: "Find a file")
+        .refreshable { await library.refreshAll() }
+        .toolbar {
+            Menu("Add", systemImage: "plus") {
+                Button("Pair a Mac", systemImage: "qrcode.viewfinder") { sheet = .pair }
+                Button("Open from GitHub", systemImage: "link") { sheet = .github }
+                Button("Credits", systemImage: "info.circle") { sheet = .credits }
+            }
+        }
+    }
+
     private var githubSection: some View {
         Section("GitHub") {
             ForEach(library.github.filter { search.isEmpty || $0.path.localizedCaseInsensitiveContains(search) }, id: \.self) { location in
-                NavigationLink(value: DocumentSource.github(location)) {
+                DocumentLink(source: .github(location)) {
                     FileRow(name: (location.path as NSString).lastPathComponent, detail: "\(location.owner)/\(location.repo)", icon: "doc.text")
                 }
                 .swipeActions { Button("Remove", role: .destructive) { library.forget(location) } }
@@ -82,7 +133,11 @@ struct HomeView: View {
         ContentUnavailableView {
             Label("Your Mac’s Markdown, here", systemImage: "books.vertical")
         } description: {
+            #if os(visionOS)
+            Text("On your Mac, choose File > Read on Your Phone, then paste the code here.")
+            #else
             Text("On your Mac, choose File > Read on Your Phone, then scan the code.")
+            #endif
         } actions: {
             Button("Pair a Mac") { sheet = .pair }.buttonStyle(.borderedProminent)
             Button("Open from GitHub") { sheet = .github }
@@ -104,7 +159,7 @@ private struct MacSections: View {
     var body: some View {
         Section {
             ForEach(mac.recents.filter(matches)) { item in
-                NavigationLink(value: DocumentSource.mac(server: mac.id, id: item.id, name: item.name)) { FileRow(item: item) }
+                DocumentLink(source: .mac(server: mac.id, id: item.id, name: item.name)) { FileRow(item: item) }
             }
             if mac.recents.isEmpty && mac.state == .online {
                 Text("Files you open on this Mac appear here.").foregroundStyle(.secondary)
@@ -131,16 +186,39 @@ private struct MacSections: View {
         }
         .confirmationDialog("Forget \(mac.pairing.name)?", isPresented: $confirming, titleVisibility: .visible) {
             Button("Forget This Mac", role: .destructive) { library.forget(mac.id) }
-        } message: { Text("Its saved copies are deleted from this phone. Files on the Mac aren’t affected.") }
+        } message: { Text("Its saved copies are deleted from this device. Files on the Mac aren’t affected.") }
 
         if !mac.folders.filter(matches).isEmpty {
             Section("Project folders") {
                 ForEach(mac.folders.filter(matches)) { folder in
-                    NavigationLink(value: FolderPlace(server: mac.id, item: folder)) {
+                    NavigationLink(value: Place.folder(FolderPlace(server: mac.id, item: folder))) {
                         Label(folder.name, systemImage: "folder")
                     }
                 }
             }
+        }
+    }
+}
+
+private extension EnvironmentValues {
+    /// The document beside the list, or nil where there is only room for one of them.
+    @Entry var shownDocument: Binding<DocumentSource?>?
+}
+
+/// Opens a document beside the list where there is room, and on top of it otherwise.
+private struct DocumentLink<Row: View>: View {
+    @Environment(\.shownDocument) private var shown
+    var source: DocumentSource
+    @ViewBuilder var row: Row
+
+    var body: some View {
+        if let shown {
+            Button { shown.wrappedValue = source } label: { row.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }
+                .foregroundStyle(.primary)
+                .listRowBackground(shown.wrappedValue == source ? RoundedRectangle(cornerRadius: 12).fill(Color.accentColor.opacity(0.18)) : nil)
+                .accessibilityAddTraits(shown.wrappedValue == source ? .isSelected : [])
+        } else {
+            NavigationLink(value: Place.document(source)) { row }
         }
     }
 }
@@ -168,7 +246,7 @@ struct FileRow: View {
                 Text(name).lineLimit(2)
                 if let detail, !detail.isEmpty { Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
             }
-        } icon: { Image(systemName: icon) }
+        } icon: { Image(systemName: icon).foregroundStyle(.tint) }
         .accessibilityElement(children: .combine)
     }
 }
@@ -182,9 +260,9 @@ struct FolderView: View {
     var body: some View {
         List(items ?? []) { item in
             if item.isFolder {
-                NavigationLink(value: FolderPlace(server: place.server, item: item)) { Label(item.name, systemImage: "folder") }
+                NavigationLink(value: Place.folder(FolderPlace(server: place.server, item: item))) { Label(item.name, systemImage: "folder") }
             } else {
-                NavigationLink(value: DocumentSource.mac(server: place.server, id: item.id, name: item.name)) { FileRow(item: item) }
+                DocumentLink(source: .mac(server: place.server, id: item.id, name: item.name)) { FileRow(item: item) }
             }
         }
         .overlay {

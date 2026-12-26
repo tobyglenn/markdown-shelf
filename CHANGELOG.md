@@ -6,7 +6,7 @@ The first version of Markdown Shelf, based on MacDown 3000 version 3000.0.9.
 
 ### Added
 
-- Read your recent documents and project folders on an iPhone, iPad or Android phone, over your own network
+- Read your recent documents and project folders on an iPhone, iPad, Apple Vision Pro or Android phone, over your own network
 - Open public files, folders and repositories from GitHub
 - Export to Word
 - A sandboxed version for the Mac App Store

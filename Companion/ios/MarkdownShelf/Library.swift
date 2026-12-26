@@ -159,7 +159,7 @@ struct LoadedDocument {
         }
     }
 
-    /// The copy on this phone, to show while the current version loads.
+    /// The copy on this device, to show while the current version loads.
     func saved(_ source: DocumentSource) -> LoadedDocument? {
         files.read(savedPath(source)).map { LoadedDocument(text: String(decoding: $0, as: UTF8.self)) }
     }

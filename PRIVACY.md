@@ -1,6 +1,6 @@
 # Privacy policy
 
-This policy covers Markdown Shelf for Mac, iPhone, iPad and Android. Last updated: December 25, 2026.
+This policy covers Markdown Shelf for Mac, iPhone, iPad, Apple Vision Pro and Android. Last updated: December 25, 2026.
 
 **Markdown Shelf doesn't collect any data about you.** It has no account, no ads and no analytics, and its makers never receive your documents or any information about how you use it.
 
@@ -19,7 +19,7 @@ The phone keeps copies of documents so you can read them when the Mac is away. *
 
 ## Permissions
 
-- **Camera** (phones): only to scan the pairing code. No picture is saved or sent.
+- **Camera** (iPhone, iPad and Android): only to scan the pairing code. No picture is saved or sent.
 - **Local network:** only to connect your phone and your Mac.
 - **Files and folders** (Mac): only to open and save the documents and folders you choose.
 

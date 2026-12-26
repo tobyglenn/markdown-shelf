@@ -22,6 +22,16 @@ h6 { color: var(--muted); }
 p, ul, ol, pre, blockquote, table, details { margin: 0 0 1em; }
 ul, ol { padding-left: 1.5em; } li + li { margin-top: .25em; } li > ul, li > ol { margin: .25em 0 0; }
 .task-list-item { list-style: none; } .task-list-item > input { margin: 0 .5em 0 -1.4em; }
+/* Drawn here because each system draws disabled checkboxes differently, some of them unreadably. */
+input[type=checkbox] {
+  -webkit-appearance: none; appearance: none; position: relative; width: 1em; height: 1em; vertical-align: -.12em;
+  font-size: inherit; opacity: 1; background: none; border: 1.5px solid var(--muted); border-radius: .25em;
+}
+input[type=checkbox]:checked { border-color: var(--link); }
+input[type=checkbox]:checked::after {
+  content: ""; position: absolute; left: .27em; top: .04em; width: .28em; height: .55em;
+  border: solid var(--link); border-width: 0 .15em .15em 0; transform: rotate(45deg);
+}
 a { color: var(--link); }
 img { max-width: 100%; height: auto; }
 blockquote { padding-left: 1em; border-left: 3px solid var(--line); color: var(--muted); }

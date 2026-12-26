@@ -20,7 +20,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Scans the pairing code shown on your Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Finds your Mac and reads the files it shares with this phone.</string>
+	<string>Finds your Mac and reads the files it shares with this device.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 </dict>
