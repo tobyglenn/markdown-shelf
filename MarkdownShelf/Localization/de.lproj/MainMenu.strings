@@ -381,3 +381,6 @@
 
 /* Class = "NSMenuItem"; title = "Read on Your Phone…"; ObjectID = "Ph0-rd-It1"; */
 "Ph0-rd-It1.title" = "Auf dem Telefon lesen …";
+
+/* Class = "NSMenuItem"; title = "Privacy Policy"; ObjectID = "pVy-7L-kQ2"; */
+"pVy-7L-kQ2.title" = "Datenschutzrichtlinie";

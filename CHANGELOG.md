@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.0.2]
+
+### Added
+
+- A link to the privacy policy: in the Help menu on the Mac, and in the **+** menu of the phone apps
+
+### Fixed
+
+- The GitHub check of the release build looks for the app under its current name
+
 ## [1.0.1]
 
 ### Fixed

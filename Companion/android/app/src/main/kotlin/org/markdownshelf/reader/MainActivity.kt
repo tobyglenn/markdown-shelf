@@ -1,6 +1,9 @@
 package org.markdownshelf.reader
 
+import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.text.format.DateUtils
 import androidx.activity.ComponentActivity
@@ -54,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -164,9 +168,16 @@ fun ShelfScaffold(title: String, back: (() -> Unit)?, actions: @Composable () ->
     }) { padding -> content(Modifier.fillMaxSize().padding(padding)) }
 }
 
+private const val PRIVACY_POLICY = "https://github.com/tobyglenn/markdown-shelf/blob/main/PRIVACY.md"
+
+private fun Context.openWeb(address: String) {
+    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address))) } catch (_: ActivityNotFoundException) {}
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeScreen(library: Library) {
+    val context = LocalContext.current
     var adding by remember { mutableStateOf(false) }
     var dialog by rememberSaveable { mutableStateOf("") }
     var search by rememberSaveable { mutableStateOf("") }
@@ -180,6 +191,7 @@ private fun HomeScreen(library: Library) {
                 DropdownMenuItem({ Text("Pair a Mac") }, { adding = false; dialog = "pair" })
                 DropdownMenuItem({ Text("Open from GitHub") }, { adding = false; dialog = "github" })
                 DropdownMenuItem({ Text("Credits") }, { adding = false; library.screens += Screen.Credits })
+                DropdownMenuItem({ Text("Privacy Policy") }, { adding = false; context.openWeb(PRIVACY_POLICY) })
             }
         }
     }) { modifier ->

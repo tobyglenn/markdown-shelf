@@ -5,6 +5,8 @@ enum Place: Hashable {
     case folder(FolderPlace), document(DocumentSource)
 }
 
+private let privacyPolicy = URL(string: "https://github.com/tobyglenn/markdown-shelf/blob/main/PRIVACY.md")!
+
 struct HomeView: View {
     private enum Sheet: Identifiable {
         case pair, github, credits
@@ -115,6 +117,7 @@ struct HomeView: View {
                 Button("Pair a Mac", systemImage: "qrcode.viewfinder") { sheet = .pair }
                 Button("Open from GitHub", systemImage: "link") { sheet = .github }
                 Button("Credits", systemImage: "info.circle") { sheet = .credits }
+                Link(destination: privacyPolicy) { Label("Privacy Policy", systemImage: "hand.raised") }
             }
         }
     }

@@ -260,6 +260,11 @@ NS_INLINE void treat()
     [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:kMPProjectURL]];
 }
 
+- (IBAction)openPrivacyPolicy:(id)sender
+{
+    [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:kMPPrivacyURL]];
+}
+
 /** Leaves out commands that have nowhere to go in this build. */
 - (void)adaptMenu
 {

@@ -680,6 +680,12 @@ DQ
                                     <action selector="openGitHub:" target="eq0-c4-vgQ" id="nQx-5B-dR3"/>
                                 </connections>
                             </menuItem>
+                            <menuItem title="Privacy Policy" id="pVy-7L-kQ2">
+                                <modifierMask key="keyEquivalentModifierMask"/>
+                                <connections>
+                                    <action selector="openPrivacyPolicy:" target="eq0-c4-vgQ" id="hTz-4M-wB6"/>
+                                </connections>
+                            </menuItem>
                         </items>
                     </menu>
                 </menuItem>
