@@ -1,0 +1,14 @@
+name: 'Setup Markdown Shelf Build Environment'
+description: 'Sets up Ruby and CocoaPods dependencies for Markdown Shelf'
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Ruby
+      uses: ruby/setup-ruby@v1
+      with:
+        ruby-version: '3.3'
+        bundler-cache: true
+
+    - name: Install CocoaPods dependencies
+      run: bundle exec pod install
+      shell: bash

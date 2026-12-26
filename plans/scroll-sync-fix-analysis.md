@@ -340,15 +340,15 @@ The ownership enum's guard logic (`previewBoundsDidChange:` → only `MPScrollOw
 
 | File | Changes |
 |------|---------|
-| `MacDown/Code/Document/MPDocument.m` | Replace 4 boolean flags with `MPScrollOwner` enum + property (private); remove `performDelayedSyncScrollers` and all scheduling/cancellation calls; add sync call to non-MathJax DOM replacement completion; guard `MPGetPreviewLoadingCompletionHandler`; remove stale `lastPreviewScrollTop` save (line 1371); remove asymmetric pre-filter from `updateHeaderLocations`; fix `previewBoundsDidChange:` and `editorBoundsDidChange:` guard logic; add preview `willStartLiveScroll` and `didEndLiveScroll` observer registration and handlers; update `DOMReplacementDone` callback guard |
-| `MacDown/Code/Document/MPDocument.h` | No changes needed (`MPScrollOwner` stays private) |
-| `MacDown/Resources/updateHeaderLocations.js` | Return `window.scrollY + rect.top` instead of `rect.top`; remove ObjC offset correction loop |
+| `MarkdownShelf/Code/Document/MPDocument.m` | Replace 4 boolean flags with `MPScrollOwner` enum + property (private); remove `performDelayedSyncScrollers` and all scheduling/cancellation calls; add sync call to non-MathJax DOM replacement completion; guard `MPGetPreviewLoadingCompletionHandler`; remove stale `lastPreviewScrollTop` save (line 1371); remove asymmetric pre-filter from `updateHeaderLocations`; fix `previewBoundsDidChange:` and `editorBoundsDidChange:` guard logic; add preview `willStartLiveScroll` and `didEndLiveScroll` observer registration and handlers; update `DOMReplacementDone` callback guard |
+| `MarkdownShelf/Code/Document/MPDocument.h` | No changes needed (`MPScrollOwner` stays private) |
+| `MarkdownShelf/Resources/updateHeaderLocations.js` | Return `window.scrollY + rect.top` instead of `rect.top`; remove ObjC offset correction loop |
 
 ---
 
 ## Test Design
 
-All tests live in `MacDownTests/MPScrollSyncTests.m`. No new test file is needed.
+All tests live in `MarkdownShelfTests/MPScrollSyncTests.m`. No new test file is needed.
 
 ### Private category additions required
 

@@ -8,7 +8,7 @@ Review an inbound pull request by gathering perspectives from all four role-base
 
 ## Configuration
 
-- **Repository:** https://github.com/schuyler/macdown3000
+- **Repository:** the `origin` remote of this checkout
 
 ### GitHub access
 
@@ -49,7 +49,7 @@ Use TodoWrite to track progress:
 Strip any leading `#` from the argument.
 
 ```bash
-gh pr view {number} --repo schuyler/macdown3000 \
+gh pr view {number} \
   --json number,title,body,author,baseRefName,headRefName,state,isDraft,labels,files,additions,deletions,url
 ```
 
@@ -60,15 +60,15 @@ If the PR is closed, merged, or draft, ask the user whether to proceed before co
 Get the full diff:
 
 ```bash
-gh pr diff {number} --repo schuyler/macdown3000
+gh pr diff {number}
 ```
 
-Scan the PR body for linked issue references (`#NNN` or `MacDownApp/macdown#NNN`). For each, fetch the issue for requirements context:
+Scan the PR body for linked issue references (`#NNN`). For each, fetch the issue for requirements context:
 
 ```bash
-gh issue view {issue_number} --repo schuyler/macdown3000 --json title,body,author
+gh issue view {issue_number} --json title,body,author
 # If no match, also try the upstream:
-gh issue view {issue_number} --repo MacDownApp/macdown --json title,body,author
+gh issue view {issue_number} --json title,body,author
 ```
 
 ### Step 3: Dispatch ALL FOUR Agents IN PARALLEL (Sonnet)
@@ -304,21 +304,21 @@ Based on the user's chosen disposition, run one of:
 
 ```bash
 # Comment-only review:
-gh pr review {number} --repo schuyler/macdown3000 \
+gh pr review {number} \
   --comment --body "$(cat <<'EOF'
 {draft}
 EOF
 )"
 
 # Request changes:
-gh pr review {number} --repo schuyler/macdown3000 \
+gh pr review {number} \
   --request-changes --body "$(cat <<'EOF'
 {draft}
 EOF
 )"
 
 # Approve:
-gh pr review {number} --repo schuyler/macdown3000 \
+gh pr review {number} \
   --approve --body "$(cat <<'EOF'
 {draft}
 EOF

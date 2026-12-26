@@ -1,4 +1,4 @@
-# Apple Developer Credentials for MacDown Release Automation
+# Apple Developer Credentials for Markdown Shelf Release Automation
 #
 # Copy this file to .envrc and fill in your credentials:
 #   cp .envrc.example .envrc

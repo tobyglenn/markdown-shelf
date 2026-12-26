@@ -26,7 +26,7 @@ jobs:
 
       - name: Lint documentation
         # We lint specific files rather than **/*.md because:
-        # - MacDownTests/Fixtures/ contains intentionally varied markdown for parser testing
+        # - MarkdownShelfTests/Fixtures/ contains intentionally varied markdown for parser testing
         # - plans/ contains internal working documents
         # Only user-facing documentation is validated
         run: |
@@ -34,5 +34,5 @@ jobs:
             README.md \
             CHANGELOG.md \
             CONTRIBUTING.md \
-            MacDown/Resources/help.md \
-            MacDown/Resources/contribute.md
+            MarkdownShelf/Resources/help.md \
+            MarkdownShelf/Resources/contribute.md

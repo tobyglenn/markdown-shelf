@@ -1,10 +1,10 @@
 # Quick Look Extension Manual Testing Plan
 
 **Issue:** #284
-**Component:** MacDownQuickLook.appex
+**Component:** MarkdownShelfQuickLook.appex
 **Tester:** _______________
 **Date:** _______________
-**MacDown Version:** _______________
+**Markdown Shelf Version:** _______________
 **macOS Version:** _______________
 
 ---
@@ -12,9 +12,9 @@
 ## Prerequisites
 
 Before testing, ensure:
-- [ ] MacDown 3000 is installed in `/Applications`
+- [ ] Markdown Shelf is installed in `/Applications`
 - [ ] The app has been launched at least once (to register the Quick Look extension)
-- [ ] System Preferences > Extensions > Quick Look shows "MacDown Quick Look" enabled
+- [ ] System Preferences > Extensions > Quick Look shows "Markdown Shelf Quick Look" enabled
 
 ---
 
@@ -22,19 +22,19 @@ Before testing, ensure:
 
 ### 1.1 Extension Registration
 - [ ] Open System Preferences > Extensions > Quick Look
-- [ ] Verify "MacDown Quick Look" appears in the list
+- [ ] Verify "Markdown Shelf Quick Look" appears in the list
 - [ ] Verify the extension checkbox is enabled
 - [ ] If disabled, enable it and verify it stays enabled after closing System Preferences
 
 ### 1.2 Bundle Verification
-- [ ] Navigate to `/Applications/MacDown 3000.app/Contents/PlugIns/`
-- [ ] Verify `MacDownQuickLook.appex` exists
+- [ ] Navigate to `/Applications/Markdown Shelf.app/Contents/PlugIns/`
+- [ ] Verify `MarkdownShelfQuickLook.appex` exists
 - [ ] Right-click > Show Package Contents > Contents
 - [ ] Verify `Info.plist` exists and lists supported extensions
 
 ### 1.3 Extension Activation
-- [ ] Run: `pluginkit -m -v -p com.apple.quicklook.preview | grep -i macdown`
-- [ ] Verify MacDownQuickLook appears in the output
+- [ ] Run: `pluginkit -m -v -p com.apple.quicklook.preview | grep -i markdownshelf`
+- [ ] Verify MarkdownShelfQuickLook appears in the output
 - [ ] If not listed, try: `qlmanage -r` to reset Quick Look, then recheck
 
 ---
@@ -174,9 +174,9 @@ Test that syntax highlighting applies correctly for:
 ## 6. Style/Preferences Tests
 
 ### 6.1 CSS Style Inheritance
-- [ ] Open MacDown 3000 main app
+- [ ] Open Markdown Shelf main app
 - [ ] Change Preferences > Rendering > CSS to "GitHub2"
-- [ ] Quit MacDown and preview a `.md` file
+- [ ] Quit Markdown Shelf and preview a `.md` file
 - [ ] **EXPECTED:** Quick Look uses GitHub2 styling
 - [ ] Repeat with "Clearness" style
 - [ ] Repeat with "Clearness Dark" style
@@ -190,9 +190,9 @@ Test that syntax highlighting applies correctly for:
 - [ ] Change to "Solarized Light" and verify
 
 ### 6.3 Syntax Highlighting Toggle
-- [ ] Enable syntax highlighting in MacDown preferences
+- [ ] Enable syntax highlighting in Markdown Shelf preferences
 - [ ] Preview file with code - verify highlighting appears
-- [ ] Disable syntax highlighting in MacDown preferences
+- [ ] Disable syntax highlighting in Markdown Shelf preferences
 - [ ] Preview same file - verify code is plain monospace (no colors)
 
 ### 6.4 Markdown Extension Settings

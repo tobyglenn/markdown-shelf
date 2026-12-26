@@ -1,4 +1,4 @@
-# Test Coverage Improvement Plan for MacDown
+# Test Coverage Improvement Plan for Markdown Shelf
 
 **Document Version:** 1.0
 **Date:** 2025-11-18
@@ -6,7 +6,7 @@
 
 ## Executive Summary
 
-MacDown currently has minimal test coverage (~7% test-to-code ratio) focused primarily on low-level utility functions. This plan outlines a pragmatic, CI-friendly testing strategy to improve coverage of critical functionality without introducing flaky or hard-to-maintain tests.
+Markdown Shelf currently has minimal test coverage (~7% test-to-code ratio) focused primarily on low-level utility functions. This plan outlines a pragmatic, CI-friendly testing strategy to improve coverage of critical functionality without introducing flaky or hard-to-maintain tests.
 
 **Key Recommendations:**
 - Focus on **markdown rendering tests** (highest ROI)
@@ -106,7 +106,7 @@ GitHub Actions macOS runners are:
 
 ### Phase 1: Core Rendering (HIGH PRIORITY)
 
-**Goal:** Test the heart of MacDown - markdown to HTML conversion
+**Goal:** Test the heart of Markdown Shelf - markdown to HTML conversion
 
 **Status:** ✅ **PARTIALLY IMPLEMENTED** (Issue #89, Issue #81, Issue #234)
 - ✅ `MPMarkdownRenderingTests.m` - 18 golden file tests for core markdown syntax (Issue #89)
@@ -336,7 +336,7 @@ GitHub Actions macOS runners are:
 
 **Implementation Approach:**
 - **Golden file pattern:** Each test compares rendered output against expected HTML
-- **Fixtures:** 18 test cases in `MacDownTests/Fixtures/` directory
+- **Fixtures:** 18 test cases in `MarkdownShelfTests/Fixtures/` directory
 - **Naming:** `test-name.md` → `test-name.html` pairs
 - **Coverage:** Headers, lists, code blocks, emphasis, links, blockquotes, etc.
 - **Regression tests:** 3 tests documenting known hoedown parser bugs (Issue #81)
@@ -379,7 +379,7 @@ Three regression tests validate preprocessor fixes for hoedown parser limitation
 - Document state management (isDocumentEdited, markdown property, autosave)
 - File operations (writeToURL with newline handling, read-only detection, save panel preparation)
 
-**Implementation Reference:** See `/home/user/macdown3000/MacDownTests/MPDocumentIOTests.m`
+**Implementation Reference:** See `MarkdownShelfTests/MPDocumentIOTests.m`
 
 **Future Expansion Opportunities:**
 - Additional document lifecycle edge cases
@@ -423,7 +423,7 @@ Three regression tests validate preprocessor fixes for hoedown parser limitation
 ### Test File Organization
 
 ```
-MacDownTests/
+MarkdownShelfTests/
 ├── MPMarkdownRenderingTests.m ✅ (implemented - Issue #89, Issue #81)
 ├── MPRendererEdgeCaseTests.m ✅ (implemented - Issue #234)
 ├── HGMarkdownHighlighterTests.m ✅ (implemented - Issue #234)
@@ -655,7 +655,7 @@ $E = mc^2$
 
 - XCTest Documentation: https://developer.apple.com/documentation/xctest
 - GitHub Actions for macOS: https://docs.github.com/en/actions/using-github-hosted-runners/about-github-hosted-runners
-- Hoedown Library (MacDown's renderer): https://github.com/hoedown/hoedown
+- Hoedown Library (Markdown Shelf's renderer): https://github.com/hoedown/hoedown
 - Code Coverage in Xcode: https://developer.apple.com/documentation/xcode/code-coverage
 
 ---

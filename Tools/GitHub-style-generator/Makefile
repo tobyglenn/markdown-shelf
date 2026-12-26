@@ -2,7 +2,7 @@ SASS = node_modules/.bin/sass
 TOKENS = node_modules/@primer/primitives/dist/css/base/size/size.css \
 	node_modules/@primer/primitives/dist/css/functional/themes/light.css
 
-target = ../../MacDown/Resources/Styles/GitHub-2020.css
+target = ../../MarkdownShelf/Resources/Styles/GitHub-2020.css
 
 all: $(target)
 

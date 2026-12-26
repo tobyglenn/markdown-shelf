@@ -15,4 +15,4 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
     - name: Verify target-local versions and embedded signatures
-      run: python3 MacDownTests/BuildTools/packaging_version_tests.py
+      run: python3 MarkdownShelfTests/BuildTools/packaging_version_tests.py

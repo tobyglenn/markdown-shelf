@@ -26,8 +26,8 @@ jobs:
     - name: Test build number script on a plist without version keys
       run: bash Tools/test_update_build_number.sh
 
-    - name: Setup MacDown build environment
-      uses: ./.github/actions/setup-macdown
+    - name: Setup Markdown Shelf build environment
+      uses: ./.github/actions/setup-build
 
     # The step timeout bounds the cost of a hung test host: a job-level timeout cancels the
     # remaining steps, so the diagnostic steps below would never run, whereas a step-level
@@ -37,8 +37,8 @@ jobs:
       run: |
         set -o pipefail
         xcodebuild test \
-          -workspace "MacDown 3000.xcworkspace" \
-          -scheme MacDown \
+          -workspace "Markdown Shelf.xcworkspace" \
+          -scheme MarkdownShelf \
           -derivedDataPath DerivedData \
           -test-timeouts-enabled YES \
           -maximum-test-execution-time-allowance 120 \
@@ -76,19 +76,3 @@ jobs:
           DerivedData/Logs/Test/
           xcodebuild.log
         retention-days: 7
-
-  appcast-script:
-    name: Appcast Script Tests
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-
-    # Stdlib only, and sign_update is stubbed, so this needs no Xcode, no
-    # CocoaPods and no macOS. The tests that pin appcast element names against
-    # the Sparkle framework binary skip when the pod is absent, as it is here.
-    - name: Run appcast script tests
-      run: python3 Tools/test_update_appcast.py

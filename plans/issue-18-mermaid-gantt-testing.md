@@ -23,7 +23,7 @@ The fix addresses two critical issues with Mermaid gantt charts:
 ## Pre-Testing Setup
 
 ### Build and Launch
-1. Open `MacDown 3000.xcworkspace` in Xcode
+1. Open `Markdown Shelf.xcworkspace` in Xcode
 2. Build the project (Cmd+B)
 3. Run the application (Cmd+R)
 4. Verify the application launches without errors
@@ -715,7 +715,7 @@ For each test:
 ## Additional Testing Recommendations
 
 1. **Real-World Usage:**
-   - After completing formal tests, use MacDown with actual Mermaid gantt charts
+   - After completing formal tests, use Markdown Shelf with actual Mermaid gantt charts
    - Create project timelines or schedule documents
    - Verify smooth performance with larger, more complex diagrams
 
@@ -755,8 +755,8 @@ If any test fails, please report:
 - **Original Issue:** MacDownApp/macdown#1156
 - **Commit:** fbbda69
 - **Files Modified:**
-  - MacDown/Code/Document/MPRenderer.m
-  - MacDown/Resources/Extensions/mermaid.init.js
+  - MarkdownShelf/Code/Document/MPRenderer.m
+  - MarkdownShelf/Resources/Extensions/mermaid.init.js
 
 ---
 

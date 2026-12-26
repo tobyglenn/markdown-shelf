@@ -37,7 +37,7 @@ jobs:
 
           # Check if this commit is reachable from main or a release/* branch.
           # Under the release branch model, RC and final release tags are created
-          # on release/* branches, not main. See plans/rc-process.md.
+          # on release/* branches, not main.
           FOUND=false
           if git merge-base --is-ancestor "$TAG_COMMIT" origin/main 2>/dev/null; then
             echo "✅ Tag is on main branch (or ancestor of main)"
@@ -164,8 +164,8 @@ jobs:
 
       # ==================== DEPENDENCIES ====================
 
-      - name: Setup MacDown build environment
-        uses: ./.github/actions/setup-macdown
+      - name: Setup Markdown Shelf build environment
+        uses: ./.github/actions/setup-build
 
       # Healthy runs finish in 2-4 minutes. The tight step timeout bounds the cost of a
       # hung test host, and being step-level rather than job-level it leaves the report
@@ -176,8 +176,8 @@ jobs:
           set -o pipefail
           echo "🧪 Running unit tests to ensure code quality before release..."
           xcodebuild test \
-            -workspace "MacDown 3000.xcworkspace" \
-            -scheme MacDown \
+            -workspace "Markdown Shelf.xcworkspace" \
+            -scheme MarkdownShelf \
             -derivedDataPath DerivedData \
             -test-timeouts-enabled YES \
             -maximum-test-execution-time-allowance 120 \
@@ -222,16 +222,16 @@ jobs:
       - name: Smoke test app launch
         timeout-minutes: 2
         run: |
-          APP_PATH=$(find DerivedData -name "MacDown 3000.app" -type d | head -n 1)
+          APP_PATH=$(find DerivedData -name "Markdown Shelf.app" -type d | head -n 1)
 
           if [ -z "$APP_PATH" ]; then
-            echo "ERROR: Could not find built MacDown 3000.app"
+            echo "ERROR: Could not find built Markdown Shelf.app"
             exit 1
           fi
 
           # Fresh install scenario
           defaults delete com.uranusjr.macdown 2>/dev/null || true
-          defaults delete app.macdown.macdown3000 2>/dev/null || true
+          defaults delete org.markdownshelf.app 2>/dev/null || true
 
           open -W -n "$APP_PATH" &
           APP_PID=$!
@@ -259,7 +259,7 @@ jobs:
           fi
 
           # Migration scenario
-          defaults delete app.macdown.macdown3000 2>/dev/null || true
+          defaults delete org.markdownshelf.app 2>/dev/null || true
           defaults write com.uranusjr.macdown testMigrationKey "testMigrationValue"
           defaults write com.uranusjr.macdown editorBaseFontName "Monaco"
 
@@ -287,7 +287,7 @@ jobs:
             exit 1
           fi
 
-          MIGRATION_COMPLETE=$(defaults read app.macdown.macdown3000 MPDidMigrateFromLegacyBundleIdentifier 2>/dev/null || echo "0")
+          MIGRATION_COMPLETE=$(defaults read org.markdownshelf.app MPDidMigrateFromLegacyBundleIdentifier 2>/dev/null || echo "0")
           if [ "$MIGRATION_COMPLETE" = "1" ]; then
             echo "Migration completed successfully"
           else
@@ -295,7 +295,7 @@ jobs:
           fi
 
           defaults delete com.uranusjr.macdown 2>/dev/null || true
-          defaults delete app.macdown.macdown3000 2>/dev/null || true
+          defaults delete org.markdownshelf.app 2>/dev/null || true
 
           echo "Smoke test passed"
 
@@ -306,8 +306,8 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild test \
-            -workspace "MacDown 3000.xcworkspace" \
-            -scheme MacDownUITests \
+            -workspace "Markdown Shelf.xcworkspace" \
+            -scheme MarkdownShelfUITests \
             -derivedDataPath DerivedData \
             -resultBundlePath UITestResults.xcresult \
             -test-timeouts-enabled YES \
@@ -410,9 +410,9 @@ jobs:
 
       # ==================== BUILD ====================
 
-      - name: Build and sign MacDown
+      - name: Build and sign Markdown Shelf
         timeout-minutes: 30
-        uses: ./.github/actions/build-macdown
+        uses: ./.github/actions/build-app
         with:
           enable-signing: true
           team-id: ${{ secrets.APPLE_TEAM_ID }}
@@ -423,9 +423,9 @@ jobs:
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          echo "🔐 Signing macdown CLI binary..."
+          echo "🔐 Signing mdshelf CLI binary..."
 
-          CLI_BINARY="build/MacDown 3000.app/Contents/SharedSupport/bin/macdown"
+          CLI_BINARY="build/Markdown Shelf.app/Contents/SharedSupport/bin/mdshelf"
 
           # Verify CLI binary exists
           if [ ! -f "$CLI_BINARY" ]; then
@@ -464,7 +464,7 @@ jobs:
           # runtime or a timestamp. Notarization rejects all of it (issue #553).
           echo "🔐 Re-signing Sparkle's nested components..."
           bash Tools/sign_sparkle.sh "$IDENTITY" \
-            "build/MacDown 3000.app/Contents/Frameworks/Sparkle.framework"
+            "build/Markdown Shelf.app/Contents/Frameworks/Sparkle.framework"
 
           # Re-sign nested components inside-out to preserve per-component
           # entitlements. Using --deep would apply the app's entitlements to
@@ -474,17 +474,17 @@ jobs:
           codesign --sign "$IDENTITY" \
             --force \
             --options runtime \
-            --entitlements "MacDownQuickLook/MacDownQuickLook.entitlements" \
+            --entitlements "MarkdownShelfQuickLook/MarkdownShelfQuickLook.entitlements" \
             --timestamp \
-            "build/MacDown 3000.app/Contents/PlugIns/MacDownQuickLook.appex"
+            "build/Markdown Shelf.app/Contents/PlugIns/MarkdownShelfQuickLook.appex"
 
           echo "🔐 Re-signing app bundle to update code signature seal..."
           codesign --sign "$IDENTITY" \
             --force \
             --options runtime \
-            --entitlements "MacDown/MacDown.entitlements" \
+            --entitlements "MarkdownShelf/MarkdownShelf.entitlements" \
             --timestamp \
-            "build/MacDown 3000.app"
+            "build/Markdown Shelf.app"
 
           echo "✅ App bundle re-signed successfully"
 
@@ -493,11 +493,11 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           echo "🔍 Verifying code signature..."
-          codesign -vvv --deep --strict build/"MacDown 3000.app"
-          codesign -d -r- build/"MacDown 3000.app"
+          codesign -vvv --deep --strict build/"Markdown Shelf.app"
+          codesign -d -r- build/"Markdown Shelf.app"
 
           # Verify it's signed with Developer ID
-          SIGNING_IDENTITY=$(codesign -dvv build/"MacDown 3000.app" 2>&1 | grep "Authority=Developer ID Application")
+          SIGNING_IDENTITY=$(codesign -dvv build/"Markdown Shelf.app" 2>&1 | grep "Authority=Developer ID Application")
           if [[ -z "$SIGNING_IDENTITY" ]]; then
             echo "::error::App is not signed with Developer ID Application certificate"
             exit 1
@@ -506,7 +506,7 @@ jobs:
 
           # Verify CLI binary signature explicitly
           echo "🔍 Verifying CLI binary signature..."
-          CLI_BINARY="build/MacDown 3000.app/Contents/SharedSupport/bin/macdown"
+          CLI_BINARY="build/Markdown Shelf.app/Contents/SharedSupport/bin/mdshelf"
 
           codesign -vvv --strict "$CLI_BINARY"
 
@@ -535,14 +535,14 @@ jobs:
           # identity of nested code, so it passes on ad-hoc Sparkle components
           # that notarization would reject (issue #553).
           bash Tools/verify_sparkle_signature.sh \
-            "build/MacDown 3000.app" "$APPLE_TEAM_ID"
+            "build/Markdown Shelf.app" "$APPLE_TEAM_ID"
 
           # Verify the app bundle still carries the file-access entitlement.
           # The post-build re-sign previously stripped entitlements, shipping builds
           # that hit ViewBridge error 14 on Move To / Save As… (issue #302). This gate
           # ensures a build can NEVER ship without it.
           echo "🔍 Verifying app entitlements..."
-          APP_ENTITLEMENTS=$(codesign -d --entitlements :- "build/MacDown 3000.app" 2>/dev/null || true)
+          APP_ENTITLEMENTS=$(codesign -d --entitlements :- "build/Markdown Shelf.app" 2>/dev/null || true)
           if [[ "$APP_ENTITLEMENTS" != *"com.apple.security.files.user-selected.read-write"* ]]; then
             echo "::error::App bundle is missing com.apple.security.files.user-selected.read-write entitlement"
             echo "::error::This breaks NSSavePanel (Move To / Save As…) on macOS Sequoia and later. See issue #302."
@@ -554,7 +554,7 @@ jobs:
 
           # Verify Quick Look extension has sandbox entitlement (issue #284)
           echo "🔍 Verifying Quick Look extension entitlements..."
-          QL_APPEX="build/MacDown 3000.app/Contents/PlugIns/MacDownQuickLook.appex"
+          QL_APPEX="build/Markdown Shelf.app/Contents/PlugIns/MarkdownShelfQuickLook.appex"
           if [ ! -d "$QL_APPEX" ]; then
             echo "::error::Quick Look extension not found at expected location: $QL_APPEX"
             exit 1
@@ -579,29 +579,29 @@ jobs:
 
           # Try create-dmg first (better UX)
           if create-dmg \
-            --volname "MacDown 3000" \
+            --volname "Markdown Shelf" \
             --window-pos 200 120 \
             --window-size 800 400 \
             --icon-size 100 \
-            --icon "MacDown 3000.app" 200 190 \
-            --hide-extension "MacDown 3000.app" \
+            --icon "Markdown Shelf.app" 200 190 \
+            --hide-extension "Markdown Shelf.app" \
             --app-drop-link 600 185 \
             --no-internet-enable \
-            "build/MacDown-${VERSION}.dmg" \
-            "build/MacDown 3000.app" 2>&1; then
+            "build/MarkdownShelf-${VERSION}.dmg" \
+            "build/Markdown Shelf.app" 2>&1; then
             echo "✅ DMG created with create-dmg"
           else
             echo "⚠️ create-dmg failed, falling back to hdiutil..."
-            hdiutil create -volname "MacDown 3000" \
-              -srcfolder "build/MacDown 3000.app" \
+            hdiutil create -volname "Markdown Shelf" \
+              -srcfolder "build/Markdown Shelf.app" \
               -ov -format UDZO \
-              "build/MacDown-${VERSION}.dmg"
+              "build/MarkdownShelf-${VERSION}.dmg"
             echo "✅ DMG created with hdiutil"
           fi
 
           # Display DMG info
-          ls -lh "build/MacDown-${VERSION}.dmg"
-          echo "DMG size: $(du -h "build/MacDown-${VERSION}.dmg" | cut -f1)"
+          ls -lh "build/MarkdownShelf-${VERSION}.dmg"
+          echo "DMG size: $(du -h "build/MarkdownShelf-${VERSION}.dmg" | cut -f1)"
 
       - name: Verify app bundle inside DMG
         env:
@@ -610,13 +610,13 @@ jobs:
           echo "🔍 Verifying app bundle inside DMG..."
 
           # Mount the DMG
-          hdiutil attach "build/MacDown-${VERSION}.dmg" -mountpoint /tmp/dmg-verify -nobrowse -readonly
+          hdiutil attach "build/MarkdownShelf-${VERSION}.dmg" -mountpoint /tmp/dmg-verify -nobrowse -readonly
 
           # Verify the app signature inside
-          codesign -vvv --deep --strict "/tmp/dmg-verify/MacDown 3000.app"
+          codesign -vvv --deep --strict "/tmp/dmg-verify/Markdown Shelf.app"
 
           # Verify it's signed with Developer ID
-          SIGNING_IDENTITY=$(codesign -dvv "/tmp/dmg-verify/MacDown 3000.app" 2>&1 | grep "Authority=Developer ID Application")
+          SIGNING_IDENTITY=$(codesign -dvv "/tmp/dmg-verify/Markdown Shelf.app" 2>&1 | grep "Authority=Developer ID Application")
           if [[ -z "$SIGNING_IDENTITY" ]]; then
             echo "::error::App inside DMG is not properly signed"
             hdiutil detach /tmp/dmg-verify
@@ -627,14 +627,14 @@ jobs:
 
           # Sparkle's nested components in the packaged app (issue #553)
           if ! bash Tools/verify_sparkle_signature.sh \
-                 "/tmp/dmg-verify/MacDown 3000.app" "$APPLE_TEAM_ID"; then
+                 "/tmp/dmg-verify/Markdown Shelf.app" "$APPLE_TEAM_ID"; then
             hdiutil detach /tmp/dmg-verify
             exit 1
           fi
 
           # Verify the packaged app still carries the file-access entitlement (issue #302)
           echo "🔍 Verifying app entitlements inside DMG..."
-          DMG_APP_ENTITLEMENTS=$(codesign -d --entitlements :- "/tmp/dmg-verify/MacDown 3000.app" 2>/dev/null || true)
+          DMG_APP_ENTITLEMENTS=$(codesign -d --entitlements :- "/tmp/dmg-verify/Markdown Shelf.app" 2>/dev/null || true)
           if [[ "$DMG_APP_ENTITLEMENTS" != *"com.apple.security.files.user-selected.read-write"* ]]; then
             echo "::error::App inside DMG is missing com.apple.security.files.user-selected.read-write entitlement"
             echo "::error::This breaks NSSavePanel (Move To / Save As…) on macOS Sequoia and later. See issue #302."
@@ -647,7 +647,7 @@ jobs:
 
           # Verify Quick Look extension entitlements inside DMG (issue #284)
           echo "🔍 Verifying Quick Look extension entitlements inside DMG..."
-          QL_APPEX_IN_DMG="/tmp/dmg-verify/MacDown 3000.app/Contents/PlugIns/MacDownQuickLook.appex"
+          QL_APPEX_IN_DMG="/tmp/dmg-verify/Markdown Shelf.app/Contents/PlugIns/MarkdownShelfQuickLook.appex"
           if [ ! -d "$QL_APPEX_IN_DMG" ]; then
             echo "::error::Quick Look extension not found in DMG"
             hdiutil detach /tmp/dmg-verify
@@ -666,7 +666,7 @@ jobs:
 
           # Verify CLI binary inside DMG
           echo "🔍 Verifying CLI binary inside DMG..."
-          CLI_BINARY_IN_DMG="/tmp/dmg-verify/MacDown 3000.app/Contents/SharedSupport/bin/macdown"
+          CLI_BINARY_IN_DMG="/tmp/dmg-verify/Markdown Shelf.app/Contents/SharedSupport/bin/mdshelf"
 
           if [ ! -f "$CLI_BINARY_IN_DMG" ]; then
             echo "::error::CLI binary not found in DMG"
@@ -723,7 +723,7 @@ jobs:
           codesign --sign "$IDENTITY" \
             --timestamp \
             --force \
-            "build/MacDown-${VERSION}.dmg"
+            "build/MarkdownShelf-${VERSION}.dmg"
 
           echo "✅ DMG signed"
 
@@ -732,13 +732,13 @@ jobs:
           echo "🔍 Verifying DMG signature..."
 
           # Verify the DMG signature
-          codesign -vvv --deep --strict "build/MacDown-${VERSION}.dmg"
+          codesign -vvv --deep --strict "build/MarkdownShelf-${VERSION}.dmg"
 
           # Show signature details
-          codesign -dvv "build/MacDown-${VERSION}.dmg" 2>&1 | grep "Authority="
+          codesign -dvv "build/MarkdownShelf-${VERSION}.dmg" 2>&1 | grep "Authority="
 
           # Verify it's signed with Developer ID
-          SIGNING_IDENTITY=$(codesign -dvv "build/MacDown-${VERSION}.dmg" 2>&1 | grep "Authority=Developer ID Application")
+          SIGNING_IDENTITY=$(codesign -dvv "build/MarkdownShelf-${VERSION}.dmg" 2>&1 | grep "Authority=Developer ID Application")
           if [[ -z "$SIGNING_IDENTITY" ]]; then
             echo "::error::DMG is not signed with Developer ID Application certificate"
             exit 1
@@ -750,13 +750,13 @@ jobs:
           echo "🔐 Generating SHA256 checksums..."
 
           cd build
-          shasum -a 256 "MacDown-${VERSION}.dmg" > "MacDown-${VERSION}.dmg.sha256"
+          shasum -a 256 "MarkdownShelf-${VERSION}.dmg" > "MarkdownShelf-${VERSION}.dmg.sha256"
 
           echo "Checksum file contents:"
-          cat "MacDown-${VERSION}.dmg.sha256"
+          cat "MarkdownShelf-${VERSION}.dmg.sha256"
 
           # Save checksum to environment for use in release notes
-          CHECKSUM=$(cat "MacDown-${VERSION}.dmg.sha256")
+          CHECKSUM=$(cat "MarkdownShelf-${VERSION}.dmg.sha256")
           echo "CHECKSUM=$CHECKSUM" >> $GITHUB_ENV
 
           echo "✅ Checksums generated"
@@ -772,7 +772,7 @@ jobs:
           echo "📤 Submitting DMG for notarization..."
 
           # Submit for notarization without waiting (fast, doesn't tie up runner)
-          xcrun notarytool submit "build/MacDown-${VERSION}.dmg" \
+          xcrun notarytool submit "build/MarkdownShelf-${VERSION}.dmg" \
             --apple-id "$APPLE_ID" \
             --password "$APPLE_APP_PASSWORD" \
             --team-id "$APPLE_TEAM_ID" \
@@ -832,7 +832,7 @@ jobs:
 
           # Create release notes with changelog + notarization status
           cat > build/release-notes.md <<EOF
-          **MacDown 3000** is a modern, open-source Markdown editor for macOS.
+          **Markdown Shelf** is a modern, open-source Markdown editor for macOS.
 
           ${CHANGELOG_CONTENT}
 
@@ -892,10 +892,10 @@ jobs:
           draft: true
           prerelease: ${{ env.PRERELEASE }}
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', env.VERSION) }}
-          name: MacDown ${{ env.VERSION }}
+          name: Markdown Shelf ${{ env.VERSION }}
           files: |
-            build/MacDown-${{ env.VERSION }}.dmg
-            build/MacDown-${{ env.VERSION }}.dmg.sha256
+            build/MarkdownShelf-${{ env.VERSION }}.dmg
+            build/MarkdownShelf-${{ env.VERSION }}.dmg.sha256
           body_path: build/release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -923,5 +923,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: dmg-unstapled
-          path: build/MacDown-*.dmg*
+          path: build/MarkdownShelf-*.dmg*
           retention-days: 7

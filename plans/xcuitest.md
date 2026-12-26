@@ -2,7 +2,7 @@
 
 ## Overview
 
-MacDown has excellent unit test coverage for markdown rendering (golden file tests), utilities, and rendering logic. However, significant gaps exist in UI integration, WebView behavior, file operations, and user workflows.
+Markdown Shelf has excellent unit test coverage for markdown rendering (golden file tests), utilities, and rendering logic. However, significant gaps exist in UI integration, WebView behavior, file operations, and user workflows.
 
 This document analyzes the gaps and proposes technical approaches to fill them through:
 1. Enhanced unit tests for currently untested areas (no GUI required)
@@ -244,7 +244,7 @@ This document analyzes the gaps and proposes technical approaches to fill them t
 
 #### 3.1 XCUITest Target Setup
 
-**New Target:** MacDownUITests
+**New Target:** MarkdownShelfUITests
 
 **Dependencies:**
 ```ruby
@@ -326,7 +326,7 @@ class PreferencesUITests: XCTestCase {
 
 #### 3.3 Page Object Pattern
 
-**File:** MacDownPageObjects.swift
+**File:** MarkdownShelfPageObjects.swift
 
 ```swift
 class EditorPage {
@@ -362,7 +362,7 @@ class PreviewPage {
 
 **Fixtures:**
 ```
-MacDownUITests/
+MarkdownShelfUITests/
   Fixtures/
     simple.md
     with-images.md
@@ -408,10 +408,10 @@ jobs:
       - name: Run unit tests
         run: |
           xcodebuild test \
-            -project MacDown.xcodeproj \
-            -scheme MacDown \
+            -project MarkdownShelf.xcodeproj \
+            -scheme MarkdownShelf \
             -destination 'platform=macOS' \
-            -only-testing:MacDownTests \
+            -only-testing:MarkdownShelfTests \
             -enableCodeCoverage YES
       
       - name: Upload coverage
@@ -426,10 +426,10 @@ jobs:
       - name: Run UI tests
         run: |
           xcodebuild test \
-            -project MacDown.xcodeproj \
-            -scheme MacDown \
+            -project MarkdownShelf.xcodeproj \
+            -scheme MarkdownShelf \
             -destination 'platform=macOS' \
-            -only-testing:MacDownUITests
+            -only-testing:MarkdownShelfUITests
 ```
 
 #### 4.2 Test Reporting

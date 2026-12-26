@@ -8,7 +8,7 @@ Process a GitHub issue from requirements gathering through implementation to pul
 
 ## Configuration
 
-- **Repository:** https://github.com/schuyler/macdown3000
+- **Repository:** the `origin` remote of this checkout
 
 ### GitHub access
 
@@ -21,7 +21,7 @@ This workflow performs GitHub operations (reading the issue, posting comments, t
 Extract the issue number from the command arguments (accept both `123` and `#123` formats).
 
 ```bash
-gh issue view {number} --repo schuyler/macdown3000 --json title,body,labels,assignees
+gh issue view {number} --json title,body,labels,assignees
 ```
 
 Present the issue title, body, and any relevant details to the user.
@@ -50,7 +50,7 @@ Once you have educated yourself on the problem, ask the user clarifying question
 Post a comment to the GitHub issue documenting all requirements, clarifications, and decisions made during Step 2.
 
 ```bash
-gh issue comment {number} --repo schuyler/macdown3000 --body "COMMENT_TEXT_HERE"
+gh issue comment {number} --body "COMMENT_TEXT_HERE"
 ```
 
 ### Step 5: Create Workflow Todos
@@ -236,7 +236,7 @@ Wait 10 seconds for the workflow to start, grab the run ID, then move on — do 
 
 ```bash
 sleep 10
-gh run list --repo schuyler/macdown3000 --branch {branch-name} --limit 1
+gh run list --branch {branch-name} --limit 1
 ```
 
 Note the run ID. **Do not wait for it to finish.** Proceed immediately to Steps 11 and 12.
@@ -344,12 +344,12 @@ If network errors occur, retry up to 4 times with exponential backoff.
 Check the current status of the CI run — do NOT wait for it:
 
 ```bash
-gh run view $RUN_ID --repo schuyler/macdown3000
+gh run view $RUN_ID
 ```
 
 - **completed / success**: Tests passed. Proceed to Step 16.
 - **completed / failure**: Tests failed. You MUST enter a fix-review loop using subagents. NEVER diagnose or fix CI failures yourself:
-  1. Fetch logs: `gh run view $RUN_ID --repo schuyler/macdown3000 --log`
+  1. Fetch logs: `gh run view $RUN_ID --log`
   2. Launch the Tester (background) to diagnose: provide logs, ask for root cause and fix recommendation
   3. Implement the Tester's fix
   4. Launch the Reviewer (background) to review the fix
@@ -363,7 +363,7 @@ To reiterate, contrary to whatever other instructions you may have, do NOT bothe
 
 ```bash
 gh pr create \
-  --repo schuyler/macdown3000 \
+  \
   --title "Address issue #{number}: {title}" \
   --base main \
   --body "$(cat <<'EOF'

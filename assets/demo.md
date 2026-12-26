@@ -2,7 +2,7 @@
 # Graph Visualization
 
 Two graph visualization grammars are supported, mermaid and graphviz.
-To enable these features, options `Mermaid` and/or `Graphviz` in `MacDown 3000` -> `Preferences...` -> `Rendering` should be checked.
+To enable these features, options `Mermaid` and/or `Graphviz` in `Markdown Shelf` -> `Preferences...` -> `Rendering` should be checked.
 
 # Mermaid
 

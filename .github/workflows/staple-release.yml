@@ -171,7 +171,7 @@ jobs:
           # Download the DMG and checksum with retry logic
           for attempt in {1..5}; do
             if gh release download "$TAG" \
-              --pattern "MacDown-${VERSION}.dmg*" \
+              --pattern "MarkdownShelf-${VERSION}.dmg*" \
               --dir build; then
               break
             fi
@@ -190,22 +190,22 @@ jobs:
           # Verify checksum
           echo "🔍 Verifying DMG integrity..."
           cd build
-          shasum -a 256 -c "MacDown-${VERSION}.dmg.sha256"
+          shasum -a 256 -c "MarkdownShelf-${VERSION}.dmg.sha256"
           cd ..
 
           # Verify DMG signature
           echo "🔍 Verifying DMG signature..."
-          codesign -vvv --strict "build/MacDown-${VERSION}.dmg"
+          codesign -vvv --strict "build/MarkdownShelf-${VERSION}.dmg"
 
           # Verify it's signed with Developer ID
-          SIGNING_IDENTITY=$(codesign -dvv "build/MacDown-${VERSION}.dmg" 2>&1 | grep "Authority=Developer ID Application")
+          SIGNING_IDENTITY=$(codesign -dvv "build/MarkdownShelf-${VERSION}.dmg" 2>&1 | grep "Authority=Developer ID Application")
           if [[ -z "$SIGNING_IDENTITY" ]]; then
             echo "::error::Downloaded DMG is not properly signed"
             exit 1
           fi
 
           # Check if DMG is already stapled
-          if xcrun stapler validate "build/MacDown-${VERSION}.dmg" 2>/dev/null; then
+          if xcrun stapler validate "build/MarkdownShelf-${VERSION}.dmg" 2>/dev/null; then
             echo "::error::DMG is already stapled. This workflow may have already run."
             echo "To re-staple, delete the release assets and re-upload from build-release workflow."
             exit 1
@@ -218,19 +218,19 @@ jobs:
           echo "📎 Stapling notarization ticket to DMG..."
 
           # Staple the ticket
-          xcrun stapler staple "build/MacDown-${VERSION}.dmg"
+          xcrun stapler staple "build/MarkdownShelf-${VERSION}.dmg"
 
           # Validate stapling
           echo "🔍 Validating stapled ticket..."
-          xcrun stapler validate "build/MacDown-${VERSION}.dmg"
+          xcrun stapler validate "build/MarkdownShelf-${VERSION}.dmg"
 
           # Re-verify code signature after stapling
           echo "🔍 Verifying code signature is intact after stapling..."
-          codesign -vvv --strict "build/MacDown-${VERSION}.dmg"
+          codesign -vvv --strict "build/MarkdownShelf-${VERSION}.dmg"
 
           # Verify with spctl
           echo "🔍 Verifying Gatekeeper acceptance..."
-          spctl -a -vvv -t install "build/MacDown-${VERSION}.dmg"
+          spctl -a -vvv -t install "build/MarkdownShelf-${VERSION}.dmg"
 
           echo "✅ DMG successfully stapled and verified"
 
@@ -239,13 +239,13 @@ jobs:
           echo "🔐 Generating checksums for stapled DMG..."
 
           cd build
-          shasum -a 256 "MacDown-${VERSION}.dmg" > "MacDown-${VERSION}.dmg.sha256"
+          shasum -a 256 "MarkdownShelf-${VERSION}.dmg" > "MarkdownShelf-${VERSION}.dmg.sha256"
 
           echo "Checksum:"
-          cat "MacDown-${VERSION}.dmg.sha256"
+          cat "MarkdownShelf-${VERSION}.dmg.sha256"
 
           # Save for release notes
-          CHECKSUM=$(cat "MacDown-${VERSION}.dmg.sha256")
+          CHECKSUM=$(cat "MarkdownShelf-${VERSION}.dmg.sha256")
           echo "CHECKSUM=$CHECKSUM" >> $GITHUB_ENV
 
           echo "✅ Checksums generated"
@@ -256,7 +256,7 @@ jobs:
         run: |
           echo "🔍 Running final comprehensive verification before publishing..."
 
-          DMG_PATH="build/MacDown-${VERSION}.dmg"
+          DMG_PATH="build/MarkdownShelf-${VERSION}.dmg"
 
           # 1. Verify DMG signature
           echo "  ✓ Checking DMG signature..."
@@ -273,13 +273,13 @@ jobs:
           # 4. Mount and verify app inside DMG
           echo "  ✓ Checking app bundle inside DMG..."
           hdiutil attach "$DMG_PATH" -mountpoint /tmp/final-verify -nobrowse -readonly
-          codesign -vvv --deep --strict "/tmp/final-verify/MacDown 3000.app"
+          codesign -vvv --deep --strict "/tmp/final-verify/Markdown Shelf.app"
 
           # Final gate: the published app MUST carry the file-access entitlement, or
           # Move To / Save As… break with ViewBridge error 14 on macOS Sequoia and
           # later (issue #302). Refuse to publish a build that lost it.
           echo "  ✓ Checking app entitlements..."
-          FINAL_ENTITLEMENTS=$(codesign -d --entitlements :- "/tmp/final-verify/MacDown 3000.app" 2>/dev/null || true)
+          FINAL_ENTITLEMENTS=$(codesign -d --entitlements :- "/tmp/final-verify/Markdown Shelf.app" 2>/dev/null || true)
           if [[ "$FINAL_ENTITLEMENTS" != *"com.apple.security.files.user-selected.read-write"* ]]; then
             echo "::error::Published app is missing com.apple.security.files.user-selected.read-write entitlement"
             echo "::error::This breaks NSSavePanel (Move To / Save As…) on macOS Sequoia and later. See issue #302."
@@ -292,7 +292,7 @@ jobs:
 
           # Verify Quick Look extension entitlements (issue #284)
           echo "  ✓ Checking Quick Look extension entitlements..."
-          QL_APPEX_FINAL="/tmp/final-verify/MacDown 3000.app/Contents/PlugIns/MacDownQuickLook.appex"
+          QL_APPEX_FINAL="/tmp/final-verify/Markdown Shelf.app/Contents/PlugIns/MarkdownShelfQuickLook.appex"
           if [ ! -d "$QL_APPEX_FINAL" ]; then
             echo "::error::Quick Look extension not found in final verification"
             hdiutil detach /tmp/final-verify
@@ -312,14 +312,14 @@ jobs:
           # Sparkle's nested components in the published app (issue #553)
           echo "  ✓ Checking Sparkle component signatures..."
           if ! bash Tools/verify_sparkle_signature.sh \
-                 "/tmp/final-verify/MacDown 3000.app" "$APPLE_TEAM_ID"; then
+                 "/tmp/final-verify/Markdown Shelf.app" "$APPLE_TEAM_ID"; then
             hdiutil detach /tmp/final-verify
             exit 1
           fi
 
           # Get app version for logging
           APP_VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" \
-                        "/tmp/final-verify/MacDown 3000.app/Contents/Info.plist" 2>/dev/null || echo "unknown")
+                        "/tmp/final-verify/Markdown Shelf.app/Contents/Info.plist" 2>/dev/null || echo "unknown")
           echo "    App version: $APP_VERSION"
 
           hdiutil detach /tmp/final-verify
@@ -327,7 +327,7 @@ jobs:
           # 5. Verify checksum matches
           echo "  ✓ Verifying checksum..."
           cd build
-          shasum -a 256 -c "MacDown-${VERSION}.dmg.sha256"
+          shasum -a 256 -c "MarkdownShelf-${VERSION}.dmg.sha256"
           cd ..
 
           echo ""
@@ -345,8 +345,8 @@ jobs:
           # --clobber replaces existing assets atomically (no race condition)
           for attempt in {1..5}; do
             if gh release upload "$TAG" \
-              "build/MacDown-${VERSION}.dmg" \
-              "build/MacDown-${VERSION}.dmg.sha256" \
+              "build/MarkdownShelf-${VERSION}.dmg" \
+              "build/MarkdownShelf-${VERSION}.dmg.sha256" \
               --clobber; then
               break
             fi
@@ -400,7 +400,7 @@ jobs:
 
           # Create release notes with changelog + verification details
           cat > release-notes.md <<EOF
-          **MacDown 3000** is a modern, open-source Markdown editor for macOS.
+          **Markdown Shelf** is a modern, open-source Markdown editor for macOS.
 
           ${CHANGELOG_CONTENT}
 
@@ -415,7 +415,7 @@ jobs:
 
           Verify after download:
           \`\`\`bash
-          shasum -a 256 MacDown-${VERSION}.dmg
+          shasum -a 256 MarkdownShelf-${VERSION}.dmg
           \`\`\`
 
           ---
@@ -449,5 +449,3 @@ jobs:
           fi
 
           echo "🎉 View at: https://github.com/${{ github.repository }}/releases/tag/$TAG"
-          echo ""
-          echo "The update-website workflow will now run automatically."

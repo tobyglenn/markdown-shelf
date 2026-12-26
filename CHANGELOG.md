@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+The first version of Markdown Shelf, based on MacDown 3000 version 3000.0.9.
+
+### Added
+
+- Read your recent documents and project folders on an iPhone, iPad or Android phone, over your own network
+- Open public files, folders and repositories from GitHub
+- Export to Word
+- A sandboxed version for the Mac App Store
+
+### Changed
+
+- New name, icon, command-line tool (`mdshelf`) and URL scheme (`x-markdownshelf`)
+- The preview uses the current WebKit view, which runs each page in its own process, instead of the one Apple has deprecated
+- Scripts in a document can no longer read local files
+
+## Earlier versions
+
+The versions below were released as MacDown 3000, and issue numbers refer to [its repository](https://github.com/schuyler/macdown3000).
+
 ## [3000.0.9] - 2026-12-20
 
 This release adds a preference to hide horizontal rules, the `[-]` indeterminate task state, and Danish and Finnish preference-pane translations. It fixes a batch of preview, table-layout, print and export, Mermaid, split-pane, undo, document-restore and localization-layout bugs, and tightens preview navigation and several file-handling paths.

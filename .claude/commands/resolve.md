@@ -15,7 +15,7 @@ Rule of Two, with judgment calls documented on the GitHub issue.
 
 ## Configuration
 
-- **Repository:** https://github.com/schuyler/macdown3000
+- **Repository:** the `origin` remote of this checkout
 
 ### GitHub access
 
@@ -126,7 +126,7 @@ stays legible.
 Extract the issue number from the command arguments (accept `123` and `#123`).
 
 ```bash
-gh issue view {number} --repo schuyler/macdown3000 --json title,body,labels,assignees,comments
+gh issue view {number} --json title,body,labels,assignees,comments
 ```
 
 Read the comments too — prior discussion often contains requirements
@@ -166,7 +166,7 @@ comment — this is the unattended substitute for the clarifying-questions
 conversation in `/issue`:
 
 ```bash
-gh issue comment {number} --repo schuyler/macdown3000 --body "COMMENT_TEXT_HERE"
+gh issue comment {number} --body "COMMENT_TEXT_HERE"
 ```
 
 Label it clearly, e.g. "Proceeding with the following interpretation of the
@@ -219,7 +219,7 @@ the baseline. Locally on macOS:
 
 ```bash
 bundle exec pod install   # if Pods are not already installed
-xcodebuild test -workspace "MacDown 3000.xcworkspace" -scheme "MacDown (MacDown 3000 project)" -destination 'platform=macOS'
+xcodebuild test -workspace "Markdown Shelf.xcworkspace" -scheme "MarkdownShelf (Markdown Shelf project)" -destination 'platform=macOS'
 ```
 
 Note: xcodebuild may report `** TEST FAILED **` even when all failures are
@@ -331,7 +331,7 @@ network errors, retry up to 4 times with exponential backoff (2s, 4s, 8s,
 16s). Wait ~10 seconds, note the CI run ID:
 
 ```bash
-gh run list --repo schuyler/macdown3000 --branch {branch-name} --limit 1
+gh run list --branch {branch-name} --limit 1
 ```
 
 Do not block on CI — proceed.
@@ -359,7 +359,7 @@ any such push, discard the old run ID and capture the new one:
 
 ```bash
 sleep 10
-gh run list --repo schuyler/macdown3000 --branch {branch-name} --limit 1
+gh run list --branch {branch-name} --limit 1
 ```
 
 If the rebase pulled in changes, re-run the final test gate (Step 10) before
@@ -371,13 +371,13 @@ Check the current run for the branch (always re-fetch — earlier run IDs are
 stale after any subsequent push):
 
 ```bash
-gh run view $RUN_ID --repo schuyler/macdown3000
+gh run view $RUN_ID
 ```
 
 - **success:** proceed.
 - **failure:** enter the CI fix-review loop. Never diagnose or fix CI
   failures yourself:
-  1. Fetch logs: `gh run view $RUN_ID --repo schuyler/macdown3000 --log`
+  1. Fetch logs: `gh run view $RUN_ID --log`
   2. The Tester (Sonnet, background) diagnoses root cause and recommends a fix
   3. An implementation subagent applies the fix
   4. The Reviewer (Sonnet, background) reviews the fix — gate
@@ -391,7 +391,7 @@ gh run view $RUN_ID --repo schuyler/macdown3000
   completion notification:
 
   ```bash
-  gh run watch $RUN_ID --repo schuyler/macdown3000 --exit-status
+  gh run watch $RUN_ID --exit-status
   ```
 
   (run with `run_in_background: true`; a non-zero exit means the run
@@ -404,7 +404,7 @@ gh run view $RUN_ID --repo schuyler/macdown3000
   any watch notification, confirm the run still matters:
 
   ```bash
-  gh run view $RUN_ID --repo schuyler/macdown3000 --json headSha
+  gh run view $RUN_ID --json headSha
   ```
 
   If `headSha` does not match the current branch HEAD (`git rev-parse
@@ -415,7 +415,7 @@ gh run view $RUN_ID --repo schuyler/macdown3000
 
 ```bash
 gh pr create \
-  --repo schuyler/macdown3000 \
+  \
   --title "Address issue #{number}: {title}" \
   --base main \
   --body "$(cat <<'EOF'
@@ -465,7 +465,7 @@ are *fixed*, not suggested.
    failed gate: fix → re-review tranches under the standard rules (max 5
    loops), then the Blocked Protocol.
 4. Commit fixes (named files, same message conventions), push, capture the
-   new CI run ID (`gh run list --repo schuyler/macdown3000 --branch
+   new CI run ID (`gh run list --branch
    {branch-name} --limit 1` — the previous run is now stale), and confirm
    CI returns green (Step 13 applies, including the background `gh run
    watch`).
@@ -473,7 +473,7 @@ are *fixed*, not suggested.
    but deliberately not addressed, with one-line rationale each:
 
    ```bash
-   gh pr comment {pr-number} --repo schuyler/macdown3000 --body "MAINTAINER_NOTES_HERE"
+   gh pr comment {pr-number} --body "MAINTAINER_NOTES_HERE"
    ```
 
 ### Step 16: Completion
@@ -482,7 +482,7 @@ Confirm CI green against the **current branch head**, not any remembered
 run ID — pushes in Steps 12 and 15 supersede earlier runs:
 
 ```bash
-gh run list --repo schuyler/macdown3000 --branch {branch-name} --limit 1 \
+gh run list --branch {branch-name} --limit 1 \
   --json databaseId,headSha,status,conclusion
 ```
 

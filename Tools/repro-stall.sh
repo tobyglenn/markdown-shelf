@@ -36,7 +36,7 @@ cd "$REPO" || exit 1
 
 ITER=${1:-12}
 ALLOW=${2:-60}
-OUT=${TMPDIR:-/tmp}/macdown-repro-stall
+OUT=${TMPDIR:-/tmp}/mdshelf-repro-stall
 mkdir -p "$OUT"
 
 echo "repo=$REPO"
@@ -50,8 +50,8 @@ for i in $(seq 1 "$ITER"); do
   log="$OUT/run-$i.log"
   start=$(date +%s)
   CI=true taskpolicy -b xcodebuild test \
-    -workspace "MacDown 3000.xcworkspace" \
-    -scheme MacDown \
+    -workspace "Markdown Shelf.xcworkspace" \
+    -scheme MarkdownShelf \
     -destination 'platform=macOS' \
     -test-timeouts-enabled YES \
     -maximum-test-execution-time-allowance "$ALLOW" \

@@ -1,6 +1,6 @@
-# MacDown Release Process
+# Markdown Shelf Release Process
 
-This document describes how to configure and use the automated release workflow for MacDown 3000.
+This document describes how to configure and use the automated release workflow for Markdown Shelf.
 
 ## Table of Contents
 
@@ -15,7 +15,7 @@ This document describes how to configure and use the automated release workflow 
 
 The release workflow (`.github/workflows/release.yml`) automates the following steps:
 
-1. ✅ **Build** MacDown in Release configuration (Universal binary - Apple Silicon + Intel)
+1. ✅ **Build** Markdown Shelf in Release configuration (Universal binary - Apple Silicon + Intel)
 2. ✅ **Code Sign** with Developer ID Application certificate
 3. ✅ **Enable Hardened Runtime** (required for notarization)
 4. ✅ **Create DMG** installer with professional layout
@@ -45,18 +45,18 @@ Before using the release workflow, you must have:
 
 Apple requires **Hardened Runtime** to be enabled for all notarized applications. The workflow automatically enables this with the `ENABLE_HARDENED_RUNTIME=YES` build setting.
 
-MacDown uses an entitlements file at `MacDown/MacDown.entitlements` with the following entitlements:
+Markdown Shelf uses an entitlements file at `MarkdownShelf/MarkdownShelf.entitlements` with the following entitlements:
 
 - `com.apple.security.files.user-selected.read-write` — Required for NSSavePanel dialogs (Move To, Save As, Export) to function correctly on macOS Sequoia 15.x and later
 - `com.apple.security.automation.apple-events` — Required for Apple Events automation support
 
-The entitlements file is wired into the Xcode project via `CODE_SIGN_ENTITLEMENTS` for both Debug and Release configurations, and is also passed during signed CI builds in `.github/actions/build-macdown/action.yml`.
+The entitlements file is wired into the Xcode project via `CODE_SIGN_ENTITLEMENTS` for both Debug and Release configurations, and is also passed during signed CI builds in `.github/actions/build-app/action.yml`.
 
-**Re-signing must re-apply entitlements.** After the Xcode build, the release workflow signs nested components inside-out — the bundled `macdown` CLI binary, Sparkle's nested components (see below), then the Quick Look extension — and re-signs the app bundle last to re-seal it. It deliberately does not use `--deep`, which would apply the app's entitlements to every nested component and strip the Quick Look extension's sandbox entitlement (issue #284). A `codesign` re-sign *replaces* the existing signature, so it must pass `--entitlements MacDown/MacDown.entitlements` — otherwise the shipped app loses its entitlements entirely and `NSSavePanel` (Move To / Save As…) fails with ViewBridge error 14 on macOS Sequoia and later. To prevent this regression from shipping silently, the pipeline asserts the `com.apple.security.files.user-selected.read-write` entitlement is present at three gates: after the re-sign and on the app inside the DMG (`release.yml`), and at the final pre-publish verification (`staple-release.yml`).
+**Re-signing must re-apply entitlements.** After the Xcode build, the release workflow signs nested components inside-out — the bundled `mdshelf` CLI binary, Sparkle's nested components (see below), then the Quick Look extension — and re-signs the app bundle last to re-seal it. It deliberately does not use `--deep`, which would apply the app's entitlements to every nested component and strip the Quick Look extension's sandbox entitlement (issue #284). A `codesign` re-sign *replaces* the existing signature, so it must pass `--entitlements MarkdownShelf/MarkdownShelf.entitlements` — otherwise the shipped app loses its entitlements entirely and `NSSavePanel` (Move To / Save As…) fails with ViewBridge error 14 on macOS Sequoia and later. To prevent this regression from shipping silently, the pipeline asserts the `com.apple.security.files.user-selected.read-write` entitlement is present at three gates: after the re-sign and on the app inside the DMG (`release.yml`), and at the final pre-publish verification (`staple-release.yml`).
 
 **Sparkle's nested components must be re-signed.** Sparkle ships from CocoaPods ad-hoc signed, and the pod's `[CP] Embed Pods Frameworks` phase re-signs only the framework's top level — without hardened runtime and without a secure timestamp. Notarization rejects that on all three counts. `Tools/sign_sparkle.sh` re-signs the XPC services, `Autoupdate`, `Updater.app`, and the framework itself inside-out with the release identity, `--options runtime`, and `--timestamp`; the app bundle re-sign that follows re-seals over it. `codesign --deep --strict` does not catch this, because it verifies structural validity rather than the signer identity of nested code — so `Tools/verify_sparkle_signature.sh` asserts Developer ID authority, hardened runtime, team identifier, and a secure timestamp on every component at the same three gates as the entitlement checks (issue #553).
 
-**If additional entitlements are needed** (e.g., for JIT compilation or unsigned code execution), add them to `MacDown/MacDown.entitlements`:
+**If additional entitlements are needed** (e.g., for JIT compilation or unsigned code execution), add them to `MarkdownShelf/MarkdownShelf.entitlements`:
 
    ```xml
    <?xml version="1.0" encoding="UTF-8"?>
@@ -136,7 +136,7 @@ App-specific passwords allow GitHub Actions to authenticate with Apple without u
 
 4. Click **Generate an app-specific password**
 
-5. **Label it:** `MacDown Notarization` (or similar)
+5. **Label it:** `Markdown Shelf Notarization` (or similar)
 
 6. **Copy the generated password** (format: `xxxx-xxxx-xxxx-xxxx`)
    - You won't be able to see this again
@@ -186,7 +186,7 @@ App-specific passwords allow GitHub Actions to authenticate with Apple without u
 
 ### Release Version Numbering
 
-MacDown uses [Semantic Versioning](https://semver.org/):
+Markdown Shelf uses [Semantic Versioning](https://semver.org/):
 
 - **Production releases:** `v1.0.0`, `v1.2.3`, `v2.0.0`
 - **Pre-releases:** `v1.0.0-beta.1`, `v1.0.0-alpha.1`, `v1.0.0-rc.1`
@@ -284,7 +284,7 @@ Once you receive the approval email:
 
 2. **Run the workflow**
    - Click `Run workflow`
-   - Enter the release tag (e.g., `v3000.0.0-beta.1`)
+   - Enter the release tag (e.g., `v1.0.0-beta.1`)
    - Click the green `Run workflow` button
 
 3. **Monitor the workflow**
@@ -307,30 +307,6 @@ After the stapling workflow succeeds:
 2. Review the updated release notes
 3. Click `Publish release`
 
-#### Step 4: Website Updates Automatically
-
-The `update-website.yml` workflow automatically triggers after the stapling workflow completes successfully. It will:
-
-- ✅ Fetch the latest release information
-- ✅ Update `docs/_data/latest.json` with download links
-- ✅ Commit and push changes to the repository
-- ✅ Jekyll regenerates the website with new download links
-
-No manual intervention required for website updates!
-
-#### Step 5: Publish the Appcast
-
-The website updates itself; the Sparkle feed does not. Installed copies are
-offered the release only once an `<item>` for it is committed to
-`docs/sparkle/macdown3000/stable/appcast.xml`, which is a manual step run with
-`Tools/update_appcast.py` after the release is published.
-
-See `plans/release-checklist.md` → "Step 4: Publish the Appcast" for the
-procedure. Sign the DMG downloaded from the release, never a local build: the
-stapling workflow rewrote and re-uploaded it, so a local `build/` DMG has
-different bytes and its signature and `length` would describe a file nobody
-downloads.
-
 ### Manual Stapling (If Needed)
 
 If the automated workflow fails or you need to staple manually:
@@ -341,15 +317,15 @@ If the automated workflow fails or you need to staple manually:
 1. Download DMG from the GitHub release
 2. Staple the ticket:
    ```bash
-   xcrun stapler staple MacDown-X.X.X.dmg
+   xcrun stapler staple MarkdownShelf-X.X.X.dmg
    ```
 3. Validate:
    ```bash
-   xcrun stapler validate MacDown-X.X.X.dmg
+   xcrun stapler validate MarkdownShelf-X.X.X.dmg
    ```
 4. Verify:
    ```bash
-   spctl -a -vvv -t install MacDown-X.X.X.dmg
+   spctl -a -vvv -t install MarkdownShelf-X.X.X.dmg
    ```
 5. Re-upload the stapled DMG to the release
 6. Update checksums if needed
@@ -438,7 +414,7 @@ Review `developer_log.json` for specific errors.
 
 **Error:**
 ```
-CloudKit query for MacDown-1.0.0.dmg (2/....) failed due to "Ticket not found"
+CloudKit query for Markdown Shelf-1.0.0.dmg (2/....) failed due to "Ticket not found"
 ```
 
 **Cause:** Trying to staple before notarization completed
@@ -451,13 +427,13 @@ CloudKit query for MacDown-1.0.0.dmg (2/....) failed due to "Ticket not found"
 
 ### DMG Shows Security Warning on User's Mac
 
-**Symptom:** User sees "MacDown.dmg cannot be opened because it is from an unidentified developer"
+**Symptom:** User sees "MarkdownShelf.dmg cannot be opened because it is from an unidentified developer"
 
 **Possible causes:**
 1. DMG not stapled → Follow [Post-Notarization Stapling](#post-notarization-stapling)
 2. DMG not notarized → Check notarization status
 3. User's macOS version too old → Notarization requires macOS 10.9+
-4. User's Gatekeeper disabled → Not a MacDown issue
+4. User's Gatekeeper disabled → Not a Markdown Shelf issue
 
 **Solution:**
 - Ensure DMG is both **notarized** and **stapled**
@@ -477,13 +453,13 @@ entitlements (see issue #302).
 
 **How to diagnose:** Inspect the installed app's entitlements:
 ```bash
-codesign -d --entitlements :- "/Applications/MacDown 3000.app"
+codesign -d --entitlements :- "/Applications/Markdown Shelf.app"
 ```
 The output must include `com.apple.security.files.user-selected.read-write`.
 
 **Solution:**
 - Ensure every `codesign` re-sign of the app bundle passes
-  `--entitlements MacDown/MacDown.entitlements`.
+  `--entitlements MarkdownShelf/MarkdownShelf.entitlements`.
 - The pipeline verifies this entitlement at three gates (after the re-sign and on the
   app inside the DMG in `release.yml`, and at final verification in `staple-release.yml`),
   so a build that lost it will fail CI rather than ship.

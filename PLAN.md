@@ -16,7 +16,7 @@ The DOM replacement JavaScript (lines 1286-1288) **already contains** correct Ma
 
 ### Step 1: Write Failing Tests (TDD)
 
-Create `/home/user/macdown3000/MacDownTests/MPMathJaxScrollTests.m` with ~11 test cases:
+Create `MarkdownShelfTests/MPMathJaxScrollTests.m` with ~11 test cases:
 
 1. `testMathJaxEnabledUsesDOMReplacement` — core behavioral test
 2. `testMathJaxDOMReplacementPreservesScrollPosition`
@@ -99,8 +99,8 @@ Push to branch and verify tests pass in GitHub Actions.
 
 | File | Change |
 |------|--------|
-| `MacDown/Code/Document/MPDocument.m` | Core fix: remove MathJax bypass, add completion listener, update JS, save scroll position |
-| `MacDownTests/MPMathJaxScrollTests.m` | New test file (~11 test cases) |
+| `MarkdownShelf/Code/Document/MPDocument.m` | Core fix: remove MathJax bypass, add completion listener, update JS, save scroll position |
+| `MarkdownShelfTests/MPMathJaxScrollTests.m` | New test file (~11 test cases) |
 
 ## Files NOT Changed
 

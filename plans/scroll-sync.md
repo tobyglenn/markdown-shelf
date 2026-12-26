@@ -1,12 +1,12 @@
-# Scroll Synchronization in MacDown 3000
+# Scroll Synchronization in Markdown Shelf
 
-This document describes how scroll synchronization works between the editor and preview panes in MacDown 3000. All scroll sync logic lives in `MPDocument.m`. One JavaScript file, `updateHeaderLocations.js`, provides preview-side measurements.
+This document describes how scroll synchronization works between the editor and preview panes in Markdown Shelf. All scroll sync logic lives in `MPDocument.m`. One JavaScript file, `updateHeaderLocations.js`, provides preview-side measurements.
 
 ---
 
 ## Architecture
 
-MacDown 3000 displays two panes inside an `MPDocumentSplitView`. Each pane's visibility is determined by its frame width — a pane with zero width is treated as hidden. The preview pane uses the legacy `WebView` (not `WKWebView`; see issue #111 for the planned migration).
+Markdown Shelf displays two panes inside an `MPDocumentSplitView`. Each pane's visibility is determined by its frame width — a pane with zero width is treated as hidden. The preview pane uses the legacy `WebView` (not `WKWebView`; see issue #111 for the planned migration).
 
 Scroll sync keeps the two panes aligned as the user reads and edits. When the user scrolls the editor, the preview follows, and vice versa. The mechanism is reference-point-based rather than proportional: it identifies structural landmarks (headers and standalone images) in both panes, then interpolates between them.
 

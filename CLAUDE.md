@@ -1,10 +1,10 @@
 # Claude Code Project Context
 
-This document provides essential information for Claude Code when working on the MacDown 3000 project.
+This document provides essential information for Claude Code when working on the Markdown Shelf project.
 
 ## Project Overview
 
-**MacDown 3000** is an open source Markdown editor for macOS, released under the MIT License. It's built using Objective-C and Cocoa frameworks.
+**Markdown Shelf** is an open source Markdown editor for macOS, released under the MIT License. It's built using Objective-C and Cocoa frameworks.
 
 ### Key Technologies
 - **Language:** Objective-C
@@ -25,23 +25,19 @@ Workflow examples in `.claude/commands/` are written in `gh` form; when `gh` isn
 
 ```bash
 # Issues
-gh issue list --repo schuyler/macdown3000
-gh issue view 123 --repo schuyler/macdown3000
-gh issue comment 123 --repo schuyler/macdown3000 --body "Comment text"
+gh issue list
+gh issue view 123
+gh issue comment 123 --body "Comment text"
 
 # Pull Requests
-gh pr create --repo schuyler/macdown3000 --base main --title "Title" --body "Description"
-gh pr list --repo schuyler/macdown3000
+gh pr create --base main --title "Title" --body "Description"
+gh pr list
 
 # Workflow Runs
-gh run list --repo schuyler/macdown3000 --branch my-branch
-gh run watch $RUN_ID --repo schuyler/macdown3000
-gh run view $RUN_ID --repo schuyler/macdown3000 --log
+gh run list --branch my-branch
+gh run watch $RUN_ID
+gh run view $RUN_ID --log
 ```
-
-### Repository
-- **URL:** https://github.com/schuyler/macdown3000
-- **Actions:** https://github.com/schuyler/macdown3000/actions
 
 ## Testing
 

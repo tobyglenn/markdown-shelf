@@ -1,21 +1,21 @@
 # Quick Look Extension - Xcode Project Setup
 
-This document describes the Xcode project changes needed to build the Quick Look extension for MacDown 3000 (Issue #284).
+This document describes the Xcode project changes needed to build the Quick Look extension for Markdown Shelf (Issue #284).
 
 ## New Targets to Create
 
-### 1. MacDownCore Framework
+### 1. MarkdownShelfCore Framework
 
-Create a new **macOS Framework** target named `MacDownCore`.
+Create a new **macOS Framework** target named `MarkdownShelfCore`.
 
-**Bundle Identifier:** `app.macdown.macdown3000.MacDownCore`
+**Bundle Identifier:** `org.markdownshelf.app.Core`
 
 **Source Files to Include:**
-- `MacDownCore/MacDownCore.h`
-- `MacDownCore/MPQuickLookRenderer.h`
-- `MacDownCore/MPQuickLookRenderer.m`
-- `MacDownCore/MPQuickLookPreferences.h`
-- `MacDownCore/MPQuickLookPreferences.m`
+- `MarkdownShelfCore/MarkdownShelfCore.h`
+- `MarkdownShelfCore/MPQuickLookRenderer.h`
+- `MarkdownShelfCore/MPQuickLookRenderer.m`
+- `MarkdownShelfCore/MPQuickLookPreferences.h`
+- `MarkdownShelfCore/MPQuickLookPreferences.m`
 
 **Dependencies:**
 - hoedown (via CocoaPods)
@@ -24,50 +24,50 @@ Create a new **macOS Framework** target named `MacDownCore`.
 **Build Settings:**
 - `MACOSX_DEPLOYMENT_TARGET`: 11.0
 - `DEFINES_MODULE`: YES
-- `PRODUCT_NAME`: MacDownCore
+- `PRODUCT_NAME`: MarkdownShelfCore
 - `INFOPLIST_FILE`: Create a basic framework Info.plist
 
 **Public Headers:**
-- `MacDownCore.h`
+- `MarkdownShelfCore.h`
 - `MPQuickLookRenderer.h`
 - `MPQuickLookPreferences.h`
 
-### 2. MacDownQuickLook Extension
+### 2. MarkdownShelfQuickLook Extension
 
-Create a new **macOS Quick Look Preview Extension** target named `MacDownQuickLook`.
+Create a new **macOS Quick Look Preview Extension** target named `MarkdownShelfQuickLook`.
 
-**Bundle Identifier:** `app.macdown.macdown3000.QuickLook`
+**Bundle Identifier:** `org.markdownshelf.app.QuickLook`
 
 **Source Files:**
-- `MacDownQuickLook/PreviewViewController.h`
-- `MacDownQuickLook/PreviewViewController.m`
-- `MacDownQuickLook/Info.plist`
+- `MarkdownShelfQuickLook/PreviewViewController.h`
+- `MarkdownShelfQuickLook/PreviewViewController.m`
+- `MarkdownShelfQuickLook/Info.plist`
 
 **Dependencies:**
-- MacDownCore.framework (link to the framework)
+- MarkdownShelfCore.framework (link to the framework)
 - WebKit.framework
 - Quartz.framework
 
 **Build Settings:**
 - `MACOSX_DEPLOYMENT_TARGET`: 11.0
-- `CODE_SIGN_ENTITLEMENTS`: `MacDownQuickLook/MacDownQuickLook.entitlements`
-- `INFOPLIST_FILE`: `MacDownQuickLook/Info.plist`
-- `PRODUCT_BUNDLE_IDENTIFIER`: `app.macdown.macdown3000.QuickLook`
+- `CODE_SIGN_ENTITLEMENTS`: `MarkdownShelfQuickLook/MarkdownShelfQuickLook.entitlements`
+- `INFOPLIST_FILE`: `MarkdownShelfQuickLook/Info.plist`
+- `PRODUCT_BUNDLE_IDENTIFIER`: `org.markdownshelf.app.QuickLook`
 - `LD_RUNPATH_SEARCH_PATHS`: `@executable_path/../Frameworks @executable_path/../../../../Frameworks`
 
 **Embed Framework:**
-The MacDownCore.framework should be embedded in the extension.
+The MarkdownShelfCore.framework should be embedded in the extension.
 
-### 3. Update MacDownTests Target
+### 3. Update MarkdownShelfTests Target
 
-Add the following header search paths to MacDownTests:
-- `$(SRCROOT)/MacDownCore`
+Add the following header search paths to MarkdownShelfTests:
+- `$(SRCROOT)/MarkdownShelfCore`
 
 This allows tests to import the Quick Look renderer and preferences classes.
 
 ## Resource Files
 
-The MacDownCore framework needs access to these resources:
+The MarkdownShelfCore framework needs access to these resources:
 
 1. **Styles/** - CSS stylesheets for markdown rendering
 2. **Prism/** - Syntax highlighting components
@@ -80,9 +80,9 @@ These can either be:
 
 ## Embedding the Extension
 
-The Quick Look extension must be embedded in the main MacDown application:
+The Quick Look extension must be embedded in the main Markdown Shelf application:
 
-1. In the main MacDown target, add MacDownQuickLook to **Embed App Extensions**
+1. In the main Markdown Shelf target, add MarkdownShelfQuickLook to **Embed App Extensions**
 2. Ensure the extension is signed with the same team as the main app
 
 ## CocoaPods Setup
@@ -97,7 +97,7 @@ This will set up the dependencies for the new targets.
 
 ## Testing
 
-The test files have been added to the MacDownTests target:
+The test files have been added to the MarkdownShelfTests target:
 - `MPQuickLookRendererTests.m` - 37 tests for renderer functionality
 - `MPQuickLookPreferencesTests.m` - 19 tests for preferences integration
 - `MPPreviewViewControllerTests.m` - Tests for the Quick Look preview controller
@@ -110,8 +110,8 @@ Tests are enabled via the `ENABLE_QUICKLOOK_TESTS` build setting, which is alrea
 
 Run Quick Look tests using Xcode (Cmd+U) or from command line:
 ```bash
-xcodebuild test -workspace MacDown\ 3000.xcworkspace \
-  -scheme MacDownTests \
+xcodebuild test -workspace Markdown Shelf\ 3000.xcworkspace \
+  -scheme MarkdownShelfTests \
   -configuration Debug
 ```
 
@@ -119,7 +119,7 @@ xcodebuild test -workspace MacDown\ 3000.xcworkspace \
 
 After setup, verify:
 
-1. MacDownCore framework builds successfully
-2. MacDownQuickLook extension builds and links to MacDownCore
-3. MacDown app builds and embeds both the framework and extension
+1. MarkdownShelfCore framework builds successfully
+2. MarkdownShelfQuickLook extension builds and links to MarkdownShelfCore
+3. Markdown Shelf app builds and embeds both the framework and extension
 4. Tests compile and run successfully with all 55+ Quick Look tests passing

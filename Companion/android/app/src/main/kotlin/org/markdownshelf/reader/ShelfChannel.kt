@@ -1,0 +1,169 @@
+package org.markdownshelf.reader
+
+import java.math.BigInteger
+import java.net.URI
+import java.nio.ByteBuffer
+import java.security.AlgorithmParameters
+import java.security.GeneralSecurityException
+import java.security.KeyFactory
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.MessageDigest
+import java.security.PrivateKey
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECParameterSpec
+import java.security.spec.ECPoint
+import java.security.spec.ECPublicKeySpec
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.KeyAgreement
+import javax.crypto.Mac
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+
+// Pairing, key agreement and framing. See Companion/PROTOCOL.md; the Swift
+// version is Companion/Shared/ShelfChannel.swift.
+
+sealed class ShelfException(message: String) : Exception(message) {
+    class BadPairingCode : ShelfException("bad pairing code")
+    class BadHandshake : ShelfException("bad handshake")
+    class BadFrame : ShelfException("bad frame")
+    class Unreachable : ShelfException("unreachable")
+    class Remote(val code: String) : ShelfException(code)
+}
+
+data class ShelfPairing(
+    val sid: String,
+    val name: String,
+    val hosts: List<String>,
+    val port: Int,
+    val did: String,
+    val key: String,
+) {
+    val deviceId: ByteArray get() = did.hexToBytes()
+    val secret: ByteArray get() = Base64.getUrlDecoder().decode(key)
+
+    fun toJson(): JSONObject = JSONObject().put("v", 1).put("sid", sid).put("name", name)
+        .put("hosts", JSONArray(hosts)).put("port", port).put("did", did).put("key", key)
+
+    companion object {
+        fun parse(text: String): ShelfPairing = try {
+            val uri = URI(text.trim())
+            require(uri.scheme == "mdshelf" && uri.host == "pair")
+            val value = uri.rawQuery.split("&").first { it.startsWith("d=") }.drop(2)
+            fromJson(JSONObject(String(Base64.getUrlDecoder().decode(value))))
+        } catch (_: Exception) {
+            throw ShelfException.BadPairingCode()
+        }
+
+        fun fromJson(json: JSONObject): ShelfPairing {
+            val hosts = json.getJSONArray("hosts")
+            val pairing = ShelfPairing(
+                json.getString("sid"), json.getString("name"), List(hosts.length()) { hosts.getString(it) },
+                json.getInt("port"), json.getString("did"), json.getString("key"),
+            )
+            // The ID names a folder on this phone, so it can only be plain characters.
+            require(json.getInt("v") == 1 && Regex("[A-Za-z0-9-]+").matches(pairing.sid) && pairing.port in 1..65535)
+            require(pairing.deviceId.size == 16 && pairing.secret.size == 32)
+            return pairing
+        }
+    }
+}
+
+class ShelfMessage(val header: JSONObject, val body: ByteArray = ByteArray(0)) {
+    fun encoded(): ByteArray {
+        val json = header.toString().toByteArray()
+        return ByteBuffer.allocate(4 + json.size + body.size).putInt(json.size).put(json).put(body).array()
+    }
+
+    companion object {
+        fun decode(data: ByteArray): ShelfMessage {
+            if (data.size < 4) throw ShelfException.BadFrame()
+            val length = ByteBuffer.wrap(data).int
+            if (length !in 0..data.size - 4) throw ShelfException.BadFrame()
+            val header = try { JSONObject(String(data, 4, length)) } catch (_: JSONException) { throw ShelfException.BadFrame() }
+            return ShelfMessage(header, data.copyOfRange(4 + length, data.size))
+        }
+    }
+}
+
+/** The phone's side of a session. Not thread safe. */
+class ShelfSession private constructor(private val sendKey: SecretKeySpec, private val receiveKey: SecretKeySpec) {
+    private var sent = 0L
+    private var received = 0L
+
+    /** Returns the complete frame, including its length prefix. */
+    fun seal(message: ShelfMessage): ByteArray {
+        val payload = cipher(Cipher.ENCRYPT_MODE, sendKey, sent++).doFinal(message.encoded())
+        return ByteBuffer.allocate(4 + payload.size).putInt(payload.size).put(payload).array()
+    }
+
+    /** Takes a frame without its length prefix. */
+    fun open(payload: ByteArray): ShelfMessage {
+        val plain = try {
+            cipher(Cipher.DECRYPT_MODE, receiveKey, received).doFinal(payload)
+        } catch (_: GeneralSecurityException) {
+            throw ShelfException.BadFrame()
+        }
+        received++
+        return ShelfMessage.decode(plain)
+    }
+
+    private fun cipher(mode: Int, key: SecretKeySpec, counter: Long): Cipher {
+        val nonce = ByteBuffer.allocate(12).putInt(0).putLong(counter).array()
+        return Cipher.getInstance("AES/GCM/NoPadding").apply { init(mode, key, GCMParameterSpec(128, nonce)) }
+    }
+
+    companion object {
+        const val SERVICE_TYPE = "_mdshelf._tcp"
+        const val SERVER_HELLO_LENGTH = 4 + 65
+        const val MAX_RESPONSE = 32 * 1024 * 1024
+        private val magic = "MDS1".toByteArray()
+
+        fun newKey(): KeyPair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+
+        fun clientHello(deviceId: ByteArray, key: KeyPair): ByteArray {
+            val point = (key.public as ECPublicKey).w
+            return magic + deviceId + byteArrayOf(4) + point.affineX.fixed32() + point.affineY.fixed32()
+        }
+
+        fun client(hello: ByteArray, reply: ByteArray, key: PrivateKey, secret: ByteArray): ShelfSession {
+            if (reply.size != SERVER_HELLO_LENGTH || !reply.copyOf(4).contentEquals(magic) || reply[4] != 4.toByte()) {
+                throw ShelfException.BadHandshake()
+            }
+            val shared = try {
+                val curve = AlgorithmParameters.getInstance("EC").apply { init(ECGenParameterSpec("secp256r1")) }
+                    .getParameterSpec(ECParameterSpec::class.java)
+                val point = ECPoint(BigInteger(1, reply.copyOfRange(5, 37)), BigInteger(1, reply.copyOfRange(37, 69)))
+                val peer = KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(point, curve))
+                KeyAgreement.getInstance("ECDH").run { init(key); doPhase(peer, true); generateSecret() }
+            } catch (_: GeneralSecurityException) {
+                throw ShelfException.BadHandshake()
+            }
+            val salt = MessageDigest.getInstance("SHA-256").digest(hello + reply)
+            val extracted = hmac(salt, shared + secret)
+            // One block of HKDF-Expand is exactly the 32 bytes needed.
+            fun expand(info: String) = SecretKeySpec(hmac(extracted, info.toByteArray() + 1), "AES")
+            return ShelfSession(expand("mdshelf c2s"), expand("mdshelf s2c"))
+        }
+
+        private fun hmac(key: ByteArray, data: ByteArray): ByteArray =
+            Mac.getInstance("HmacSHA256").run { init(SecretKeySpec(key, "HmacSHA256")); doFinal(data) }
+
+        private fun BigInteger.fixed32(): ByteArray {
+            val bytes = toByteArray()
+            return if (bytes.size > 32) bytes.copyOfRange(bytes.size - 32, bytes.size) else ByteArray(32 - bytes.size) + bytes
+        }
+    }
+}
+
+fun String.hexToBytes(): ByteArray {
+    require(length % 2 == 0)
+    return ByteArray(length / 2) { substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+}
+
+fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }

@@ -1,8 +1,8 @@
-# MacDown Scroll Synchronization: Complete Technical Guide
+# Markdown Shelf Scroll Synchronization: Complete Technical Guide
 
 ## Overview
 
-MacDown synchronizes scroll positions between the editor (left pane) and preview (right pane) using a **reference point interpolation** algorithm. The system tracks headers and standalone images in both panes and maps positions between them proportionally.
+Markdown Shelf synchronizes scroll positions between the editor (left pane) and preview (right pane) using a **reference point interpolation** algorithm. The system tracks headers and standalone images in both panes and maps positions between them proportionally.
 
 ## Key Components
 
@@ -304,7 +304,7 @@ dispatch_semaphore_wait(loadComplete, dispatch_time(DISPATCH_TIME_NOW, 500 * NSE
 ```javascript
 requestAnimationFrame(function() {
     window.scrollTo(0, scrollY);
-    requestAnimationFrame(window.__macdownDOMReady);
+    requestAnimationFrame(window.__markdownShelfDOMReady);
 });
 ```
 
@@ -319,7 +319,7 @@ requestAnimationFrame(function() {
 var observer = new MutationObserver(function() {
     observer.disconnect();
     window.scrollTo(0, scrollY);
-    requestAnimationFrame(window.__macdownDOMReady);
+    requestAnimationFrame(window.__markdownShelfDOMReady);
 });
 observer.observe(document.body, { childList: true, subtree: true });
 document.body.innerHTML = newHTML;
@@ -368,10 +368,10 @@ Flow:
 
 | File | Contains |
 |------|----------|
-| `MacDown/Code/Document/MPDocument.m` | All sync logic, notification handlers |
-| `MacDown/Resources/updateHeaderLocations.js` | Preview header/image detection |
-| `MacDown/Code/Document/MPRenderer.m` | Markdown parsing, render scheduling |
-| `MacDownTests/MPScrollSyncTests.m` | 89 unit tests for scroll sync |
+| `MarkdownShelf/Code/Document/MPDocument.m` | All sync logic, notification handlers |
+| `MarkdownShelf/Resources/updateHeaderLocations.js` | Preview header/image detection |
+| `MarkdownShelf/Code/Document/MPRenderer.m` | Markdown parsing, render scheduling |
+| `MarkdownShelfTests/MPScrollSyncTests.m` | 89 unit tests for scroll sync |
 
 ---
 
@@ -401,13 +401,13 @@ Key test methods for Issue #282:
 To capture logs for debugging:
 ```bash
 # Launch from terminal to capture NSLog output
-"/path/to/MacDown 3000.app/Contents/MacOS/MacDown 3000" > /tmp/macdown.log 2>&1 &
+"/path/to/Markdown Shelf.app/Contents/MacOS/Markdown Shelf" > /tmp/markdown-shelf.log 2>&1 &
 
 # Open test document
-open -a "/path/to/MacDown 3000.app" /path/to/test.md
+open -a "/path/to/Markdown Shelf.app" /path/to/test.md
 
 # Watch logs
-tail -f /tmp/macdown.log
+tail -f /tmp/markdown-shelf.log
 ```
 
 Test scenarios for Issue #282:

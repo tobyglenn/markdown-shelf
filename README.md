@@ -1,118 +1,102 @@
-# MacDown 3000
+# Markdown Shelf
 
-[![Tests](https://github.com/schuyler/macdown3000/workflows/Tests/badge.svg)](https://github.com/schuyler/macdown3000/actions)
-[![Downloads](https://img.shields.io/github/downloads/schuyler/macdown3000/total)](https://github.com/schuyler/macdown3000/releases)
+Markdown Shelf is a free, open source Markdown editor for the Mac, with companion apps that read your recent documents on an iPhone, iPad or Android phone.
 
-MacDown 3000 is a free Markdown editor for macOS, available under the MIT License. It continues the legacy started by Chen Luo's [Mou](http://25.io/mou/) and carried forward by Tzu-ping Chung's [MacDown](https://macdown.uranusjr.com).
+It is built on [MacDown 3000](https://github.com/schuyler/macdown3000) by Schuyler Erle, which continues [MacDown](https://github.com/MacDownApp/macdown) by Tzu-ping Chung, which was inspired by [Mou](https://web.archive.org/web/20170109190855/http://25.io/mou/) by Chen Luo. See [Credits](#credits).
 
-Visit the [project website](https://schuyler.github.io/macdown3000/) for more information, or download from the [releases](https://github.com/schuyler/macdown3000/releases) page.
-
-## About MacDown 3000
-
-In 2026, there's still a need for a modern, lightweight Markdown editor for macOS with live preview capabilities. MacDown 3000 is essentially *MacDown Continued*. The focus is on keeping MacDown up to date with modern Markdown best practices and maintaining compatibility with current library dependencies.
-
-MacDown 3000 supports macOS 11.0 (Big Sur) and later on both Apple Silicon and Intel Macs.
-
-This project honors the original intentions and contributions of both Mou and MacDown while ensuring that this valuable tool remains available and actively maintained for today's Mac users.
-
-## Download & Install
-
-**Version 3000.0.9** - Available Now
-
-### Homebrew
-
-The easiest way to install MacDown 3000 is with [Homebrew](https://brew.sh):
-
-```bash
-brew install --cask macdown-3000
-```
-
-### Manual Download
-
-Download the latest release from the [GitHub Releases](https://github.com/schuyler/macdown3000/releases) page. Open the DMG file and drag MacDown 3000 to your Applications folder.
-
-### System Requirements
-
-- macOS 11.0 (Big Sur) or later
-- Universal binary supporting both:
-  - Apple Silicon (M-series processors)
-  - Intel x86_64 processors
-
-## Screenshot
-
-![screenshot](assets/screenshot.png)
+![The editor and its preview](assets/screenshot.png)
 
 ## Features
 
-### Live Preview & Markdown Rendering
+### On the Mac
 
-MacDown 3000 uses Hoedown to convert Markdown to HTML with live preview as you type. It supports:
+- **Live preview** as you type, with GitHub Flavored Markdown: tables, task lists, strikethrough and fenced code blocks
+- **Syntax highlighting** in code blocks, **math** in TeX notation, and **Mermaid** and **Graphviz** diagrams
+- **Export** to PDF, Word and HTML
+- **Project folders**: choose **File > Open Folder…** or run `mdshelf .` in Terminal to browse a folder in a sidebar
+- **Open from GitHub**: open a public file, folder or repository by its address
+- **Quick Look** previews of Markdown files in Finder
+- Editor themes, preview styles, auto-completion and Jekyll front matter
 
-- **Fenced code blocks** with language identifiers
-- **GitHub Flavored Markdown** including tables, strikethrough (enabled by default), and autolinks
-- **Task lists** for GFM-style checkboxes, including the `[-]` partly-done (indeterminate) state
-- **Customizable rendering options** in Preferences
+### On your phone
 
-### Syntax Highlighting
+- Read the documents and project folders you opened on your Mac, straight over your own network
+- No account and no server; the connection is encrypted and the phone can never change a file
+- Documents you opened stay readable when the Mac is away
+- Open public GitHub files, and share a document as a PDF, a web page or Markdown
 
-Code blocks get syntax highlighting via Prism, supporting numerous programming and markup languages.
+See [Companion/README.md](Companion/README.md) for how to pair a phone and build the phone apps, and [Companion/PROTOCOL.md](Companion/PROTOCOL.md) for how the two talk.
 
-### Additional Rendering Tools
+## Requirements
 
-- **Math notation** using TeX-like syntax ($$...$$, \[...\], \(...\), and optional $...$ blocks)
-- **Jekyll front-matter** for static site generators
-- **Export to HTML or PDF** with customizable styling
+- macOS 11 or later, on Apple silicon or Intel. Builds made with Xcode 27 need macOS 12 or later.
+- iOS or iPadOS 17 or later
+- Android 8 or later
 
-### Folder Browsing
+## Building the Mac app
 
-Open an entire folder as a workspace with `macdown .` from the terminal or via **File › Open Folder…** in the menu. A sidebar lists subfolders and Markdown files in the chosen directory; double-click a file to open it as a tab in the same window, or, if it is already open elsewhere, to bring that window to the front. Press **⌘\\** to show or hide the sidebar. Right-click any item in the sidebar for quick access to **Reveal in Finder** or **Copy Path**.
+You need Xcode, Git and [Bundler](https://bundler.io) with a current Ruby. In the folder that holds this file, run:
 
-### Editor Features
+```bash
+./setup.sh
+```
 
-- **Auto-completion**: Automatic bracket and quote pairing, list continuation, and formatting shortcuts (customizable or disable)
-- **Universal binary**: Built natively for both Apple Silicon (M-series) and Intel Macs
-- **Modern Markdown**: Supports CommonMark and GitHub Flavored Markdown
+It fetches the submodule and the libraries. Then open `Markdown Shelf.xcworkspace` in Xcode and run the `MarkdownShelf` scheme.
 
-## Development
+| Configuration | What it makes |
+|---|---|
+| `Debug` | A development copy with its own settings |
+| `Release` | The app for direct download |
+| `AppStore` | The sandboxed app for the Mac App Store, without an updater |
 
-### Requirements
+`Release` includes [Sparkle](https://sparkle-project.org) but checks for updates only when `MP_UPDATE_FEED` is set. To use it, set that and your own `SUPublicEDKey`.
 
-If you wish to build MacDown 3000 yourself, you will need the following components/tools:
+Run the tests with:
 
-* macOS SDK (11.0 or later)
-* Git
-* [Bundler](http://bundler.io)
+```bash
+xcodebuild test -workspace "Markdown Shelf.xcworkspace" -scheme MarkdownShelf
+```
 
-> Note: Old versions of CocoaPods are not supported. Please use Bundler to execute CocoaPods, or make sure your CocoaPods is later than shown in `Gemfile.lock`.
+## Contributing
 
-> Note: The Command Line Tools (CLT) should be unnecessary. If you failed to compile without it, please install CLT with
->
->     xcode-select --install
->
-> and report back.
+Bug reports and pull requests are welcome. Please search the existing issues first, and read [CONTRIBUTING.md](CONTRIBUTING.md) before sending code.
 
-An appropriate SDK should be bundled with recent versions of Xcode.
+## Credits
 
-### Environment Setup
+Markdown Shelf stands on the work of the projects that came before it.
 
-After cloning the repository, run the following commands inside the repository root (directory containing this `README.md` file):
+- **[MacDown 3000](https://github.com/schuyler/macdown3000)** by Schuyler Erle and contributors. Markdown Shelf for Mac is built directly on version 3000.0.9.
+- **[MacDown](https://github.com/MacDownApp/macdown)** by Tzu-ping Chung and contributors, the editor that MacDown 3000 continues.
+- **[Mou](https://web.archive.org/web/20170109190855/http://25.io/mou/)** by Chen Luo, the editor that inspired MacDown. Several editor themes and preview styles come from it.
 
-    git submodule update --init
-    bundle install
-    bundle exec pod install
+This repository keeps their full commit history, so everyone who contributed to MacDown and MacDown 3000 stays credited for their work. Thank you to all of them.
 
-and open `MacDown 3000.xcworkspace` in Xcode. The first command initialises the dependency submodule(s) used in MacDown 3000; the second one installs dependencies managed by CocoaPods.
+Markdown Shelf is a separate project. The people above don't make or support it, so please report its problems here and not to them.
 
-Refer to the official guides of Git and CocoaPods if you need more instructions. If you run into build issues later on, try running the following commands to update dependencies:
+It also uses these open source projects:
 
-    git submodule update
-    bundle exec pod install
+| Project | What it does here |
+|---|---|
+| [Hoedown](https://github.com/hoedown/hoedown) | Turns Markdown into HTML |
+| [PEG Markdown Highlight](https://github.com/ali-rantakari/peg-markdown-highlight) | Highlights the editor |
+| [Prism](https://prismjs.com) | Highlights code in the preview |
+| [Mermaid](https://mermaid.js.org), [Graphviz](https://graphviz.org) and [Viz.js](https://github.com/mdaines/viz-js) | Draw diagrams |
+| [MathJax](https://www.mathjax.org) | Draws math |
+| [handlebars-objc](https://github.com/Bertrand/handlebars-objc) | Fills in page templates |
+| [LibYAML](https://pyyaml.org/wiki/LibYAML) and [YAML.framework](https://github.com/mirek/YAML.framework) | Read front matter |
+| [MASPreferences](https://github.com/shpakovski/MASPreferences) and [PAPreferences](https://github.com/dhennessy/PAPreferences) | Settings |
+| [JJPluralForm](https://github.com/junjie/JJPluralForm) and [M13OrderedDictionary](https://github.com/Marxon13/M13OrderedDictionary) | Text and data helpers |
+| [GBCli](https://github.com/tomaz/GBCli) | The `mdshelf` command |
+| [Sparkle](https://sparkle-project.org) | Updates in the direct download |
+| [markdown-it](https://github.com/markdown-it/markdown-it), with its [footnote](https://github.com/markdown-it/markdown-it-footnote) and [task list](https://github.com/revin/markdown-it-task-lists) plugins | Turns Markdown into HTML on phones |
+| [DOMPurify](https://github.com/cure53/DOMPurify) and [highlight.js](https://highlightjs.org) | Clean and highlight documents on phones |
+| [ZXing](https://github.com/zxing/zxing) and [ZXing Android Embedded](https://github.com/journeyapps/zxing-android-embedded) | Scan the pairing code on Android |
+
+Problems in one of these are best reported to that project.
 
 ## License
 
-MacDown 3000 is released under the terms of MIT License. You may find the content of the license [on opensource.org](http://opensource.org/licenses/MIT), or inside the `LICENSE` directory.
-
-You may find full text of licenses about third-party components in the `LICENSE` directory, or the **About MacDown 3000** panel in the application.
+Markdown Shelf is released under the [MIT License](LICENSE.md). The original license and copyright notice are in [LICENSE/macdown.txt](LICENSE/macdown.txt), and the licenses of the components it uses are in the same [LICENSE](LICENSE) folder. The phone apps list theirs in [Companion/web/vendor/LICENSES.md](Companion/web/vendor/LICENSES.md).
 
 The following editor themes and CSS files are extracted from [Mou](http://mouapp.com), courtesy of Chen Luo:
 
@@ -131,17 +115,3 @@ The following editor themes and CSS files are extracted from [Mou](http://mouapp
 * Clearness Dark
 * GitHub
 * GitHub2
-
-## Contributing & Support
-
-MacDown 3000 is Free Software under the MIT License. Contributions are welcome!
-
-Please [file an issue](https://github.com/schuyler/macdown3000/issues/new) on GitHub for bug reports, feature requests, or questions. **Please search first to make sure no-one has reported the same issue already** before opening one yourself.
-
-MacDown 3000 depends on other open source projects, such as [Hoedown](https://github.com/hoedown/hoedown) for Markdown-to-HTML rendering, [Prism](http://prismjs.com) for syntax highlighting (in code blocks), and [PEG Markdown Highlight](https://github.com/ali-rantakari/peg-markdown-highlight) for editor highlighting. If you find problems when using those particular features, you can also consider reporting them directly to upstream projects as well as to MacDown 3000's issue tracker.
-
-## Support MacDown 3000
-
-Donations help cover the cost of the Apple developer license ($99/year). Any proceeds beyond our maintenance costs will be donated to the [Signal Foundation](https://signal.org/donate/).
-
-[Donate via PayPal](https://www.paypal.com/donate/?business=22WG7CGNSSF8C&no_recurring=0&amount=5&item_name=Thank+you+for+supporting+MacDown+3000.+Once+our+maintenance+costs+are+covered%2C+further+donations+will+go+the+Signal+Foundation.&currency_code=USD)

@@ -20,12 +20,12 @@ BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
 # Project configuration
-PROJECT_NAME="MacDown 3000.xcodeproj"
+PROJECT_NAME="Markdown Shelf.xcodeproj"
 SCHEME_NAME="${1:-}"
 TEST_FILES=(
-    "MacDownTests/MPMarkdownRenderingTests.m"
-    "MacDownTests/MPSyntaxHighlightingTests.m"
-    "MacDownTests/MPMathJaxRenderingTests.m"
+    "MarkdownShelfTests/MPMarkdownRenderingTests.m"
+    "MarkdownShelfTests/MPSyntaxHighlightingTests.m"
+    "MarkdownShelfTests/MPMathJaxRenderingTests.m"
 )
 REGENERATE_DEFINE="#define REGENERATE_GOLDEN_FILES"
 COMMENT_DEFINE="// #define REGENERATE_GOLDEN_FILES"
@@ -48,7 +48,7 @@ if [ -z "$SCHEME_NAME" ]; then
     SCHEMES=$(xcodebuild -project "$PROJECT_NAME" -list | grep -A 100 "Schemes:" | tail -n +2 | grep -v "^$" | sed 's/^[[:space:]]*//')
 
     # Try to find a scheme that looks like the main app
-    SCHEME_NAME=$(echo "$SCHEMES" | grep -i "macdown" | head -1 | xargs)
+    SCHEME_NAME=$(echo "$SCHEMES" | grep -x "MarkdownShelf" | head -1 | xargs)
 
     if [ -z "$SCHEME_NAME" ]; then
         echo -e "${RED}Could not auto-detect scheme. Available schemes:${NC}"
@@ -105,25 +105,25 @@ echo ""
 echo -e "${BLUE}Step 3: Copying regenerated files to source directory...${NC}"
 
 # Find the DerivedData path from the build log
-DERIVED_DATA_PATH=$(grep -o "/Users/.*/DerivedData/[^/]*/Build/Products/Debug/MacDown 3000.app" /tmp/xcodebuild-regen.log | head -1)
+DERIVED_DATA_PATH=$(grep -o "/Users/.*/DerivedData/[^/]*/Build/Products/Debug/Markdown Shelf.app" /tmp/xcodebuild-regen.log | head -1)
 
 if [ -z "$DERIVED_DATA_PATH" ]; then
     # Try default DerivedData location
     DERIVED_DATA_BASE="$HOME/Library/Developer/Xcode/DerivedData"
-    DERIVED_DATA_PATH=$(find "$DERIVED_DATA_BASE" -name "MacDown 3000.app" -type d -path "*/Debug/*" | head -1)
+    DERIVED_DATA_PATH=$(find "$DERIVED_DATA_BASE" -name "Markdown Shelf.app" -type d -path "*/Debug/*" | head -1)
 fi
 
 if [ -z "$DERIVED_DATA_PATH" ]; then
     echo -e "${RED}Error: Could not locate built app in DerivedData${NC}"
     echo -e "${YELLOW}Please manually copy files from:${NC}"
-    echo "  ~/Library/Developer/Xcode/DerivedData/.../Debug/MacDown 3000.app/Contents/PlugIns/MacDownTests.xctest/Contents/Resources/Fixtures/"
+    echo "  ~/Library/Developer/Xcode/DerivedData/.../Debug/Markdown Shelf.app/Contents/PlugIns/MarkdownShelfTests.xctest/Contents/Resources/Fixtures/"
     echo -e "${YELLOW}To:${NC}"
-    echo "  MacDownTests/Fixtures/"
+    echo "  MarkdownShelfTests/Fixtures/"
     exit 1
 fi
 
-FIXTURE_SOURCE="${DERIVED_DATA_PATH}/Contents/PlugIns/MacDownTests.xctest/Contents/Resources/Fixtures"
-FIXTURE_DEST="MacDownTests/Fixtures"
+FIXTURE_SOURCE="${DERIVED_DATA_PATH}/Contents/PlugIns/MarkdownShelfTests.xctest/Contents/Resources/Fixtures"
+FIXTURE_DEST="MarkdownShelfTests/Fixtures"
 
 if [ ! -d "$FIXTURE_SOURCE" ]; then
     echo -e "${RED}Error: Source fixtures directory not found: $FIXTURE_SOURCE${NC}"
@@ -173,7 +173,7 @@ fi
 echo ""
 echo -e "${BLUE}Step 6: Checking git status...${NC}"
 echo ""
-git status MacDownTests/Fixtures/
+git status MarkdownShelfTests/Fixtures/
 
 echo ""
 echo -e "${GREEN}======================================${NC}"
@@ -181,8 +181,8 @@ echo -e "${GREEN}Regeneration complete!${NC}"
 echo -e "${GREEN}======================================${NC}"
 echo ""
 echo -e "${YELLOW}Next steps:${NC}"
-echo "  1. Review the changes: git diff MacDownTests/Fixtures/"
-echo "  2. Commit the changes: git add MacDownTests/Fixtures/*.html"
+echo "  1. Review the changes: git diff MarkdownShelfTests/Fixtures/"
+echo "  2. Commit the changes: git add MarkdownShelfTests/Fixtures/*.html"
 echo "  3. Create commit: git commit -m 'Regenerate golden HTML files'"
 echo "  4. Push to remote: git push"
 echo ""
