@@ -1731,7 +1731,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
-			shellScript = "bash Tools/update_build_number.sh\n";
+			shellScript = "bash Tools/update_build_number.sh\nif [ \"$CONFIGURATION\" = AppStore ]; then\n    for KEY in SUFeedURL SUPublicEDKey; do\n        /usr/libexec/PlistBuddy -c \"Delete :$KEY\" \"$TARGET_BUILD_DIR/$INFOPLIST_PATH\" 2>/dev/null || true\n    done\nfi\n";
 			showEnvVarsInLog = 0;
 		};
 		1FF16580199A6C950080D9A5 /* Fetch Prism Resources */ = {
@@ -3074,6 +3074,7 @@
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 0;
 				ENABLE_HARDENED_RUNTIME = YES;
+				EXCLUDED_SOURCE_FILE_NAMES = mdshelf;
 				EXECUTABLE_NAME = "Markdown Shelf";
 				GCC_PRECOMPILE_PREFIX_HEADER = YES;
 				GCC_PREFIX_HEADER = "MarkdownShelf/Code/MarkdownShelf-Prefix.pch";

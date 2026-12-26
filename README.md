@@ -94,6 +94,10 @@ It also uses these open source projects:
 
 Problems in one of these are best reported to that project.
 
+## Privacy
+
+Markdown Shelf doesn't collect any data. See [PRIVACY.md](PRIVACY.md).
+
 ## License
 
 Markdown Shelf is released under the [MIT License](LICENSE.md). The original license and copyright notice are in [LICENSE/macdown.txt](LICENSE/macdown.txt), and the licenses of the components it uses are in the same [LICENSE](LICENSE) folder. The phone apps list theirs in [Companion/web/vendor/LICENSES.md](Companion/web/vendor/LICENSES.md).

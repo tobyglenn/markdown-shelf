@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [1.0.0]
 
 The first version of Markdown Shelf, based on MacDown 3000 version 3000.0.9.
 
@@ -10,12 +10,18 @@ The first version of Markdown Shelf, based on MacDown 3000 version 3000.0.9.
 - Open public files, folders and repositories from GitHub
 - Export to Word
 - A sandboxed version for the Mac App Store
+- Credits and licenses inside the phone apps, and more complete ones in the Mac app
 
 ### Changed
 
 - New name, icon, command-line tool (`mdshelf`) and URL scheme (`x-markdownshelf`)
 - The preview uses the current WebKit view, which runs each page in its own process, instead of the one Apple has deprecated
 - Scripts in a document can no longer read local files
+
+### Fixed
+
+- Links inside an exported PDF go to the right page
+- Changes to a picture with a space in its name show up in the preview
 
 ## Earlier versions
 

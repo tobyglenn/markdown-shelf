@@ -119,7 +119,8 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2014–2020 Tzu-ping Chung.
-Copyright © 2025 Schuyler Erle.</string>
+Copyright © 2025 Schuyler Erle.
+Copyright © 2026 Markdown Shelf contributors.</string>
 	<key>NSDesktopFolderUsageDescription</key>
 	<string>Markdown Shelf needs access to your Desktop to track recently opened files.</string>
 	<key>NSDocumentsFolderUsageDescription</key>

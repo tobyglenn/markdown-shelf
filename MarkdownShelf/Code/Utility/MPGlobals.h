@@ -26,7 +26,7 @@ static NSString * const kMPApplicationSuiteName = @"org.markdownshelf.app";
 #endif
 
 /** The public repository, or empty until there is one. */
-static NSString * const kMPProjectURL = @"";
+static NSString * const kMPProjectURL = @"https://github.com/tobyglenn/markdown-shelf";
 
 static NSString * const MPCommandInstallationPath = @"/usr/local/bin/mdshelf";
 static NSString * const kMPCommandName = @"mdshelf";
