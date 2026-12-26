@@ -5,6 +5,7 @@
 ### Added
 
 - A link to the privacy policy: in the Help menu on the Mac, and in the **+** menu of the phone apps
+- A Mac download that Apple has checked, so it opens without a security warning
 
 ### Fixed
 

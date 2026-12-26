@@ -27,6 +27,10 @@ It is built on [MacDown 3000](https://github.com/schuyler/macdown3000) by Schuyl
 
 See [Companion/README.md](Companion/README.md) for how to pair a phone and build the phone apps, and [Companion/PROTOCOL.md](Companion/PROTOCOL.md) for how the two talk.
 
+## Download
+
+Get the Mac app from the [latest release](https://github.com/tobyglenn/markdown-shelf/releases/latest): open the `.dmg` file and drag Markdown Shelf to Applications. It needs macOS 12 or later. The phone apps aren't in the app stores yet; you can [build them yourself](Companion/README.md#building).
+
 ## Requirements
 
 - macOS 11 or later, on Apple silicon or Intel. Builds made with Xcode 27 need macOS 12 or later.
