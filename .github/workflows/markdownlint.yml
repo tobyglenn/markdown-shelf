@@ -22,7 +22,7 @@ jobs:
           node-version: '20'
 
       - name: Install markdownlint-cli
-        run: npm install -g markdownlint-cli
+        run: npm install -g markdownlint-cli@0.50.1
 
       - name: Lint documentation
         # We lint specific files rather than **/*.md because:

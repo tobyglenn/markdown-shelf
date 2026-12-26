@@ -44,7 +44,7 @@ You need Xcode, Git and [Bundler](https://bundler.io) with a current Ruby. In th
 It fetches the submodule and the libraries. Then open `Markdown Shelf.xcworkspace` in Xcode and run the `MarkdownShelf` scheme.
 
 | Configuration | What it makes |
-|---|---|
+| --- | --- |
 | `Debug` | A development copy with its own settings |
 | `Release` | The app for direct download |
 | `AppStore` | The sandboxed app for the Mac App Store, without an updater |
@@ -76,7 +76,7 @@ Markdown Shelf is a separate project. The people above don't make or support it,
 It also uses these open source projects:
 
 | Project | What it does here |
-|---|---|
+| --- | --- |
 | [Hoedown](https://github.com/hoedown/hoedown) | Turns Markdown into HTML |
 | [PEG Markdown Highlight](https://github.com/ali-rantakari/peg-markdown-highlight) | Highlights the editor |
 | [Prism](https://prismjs.com) | Highlights code in the preview |
