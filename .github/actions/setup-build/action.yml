@@ -1,8 +1,20 @@
 name: 'Setup Markdown Shelf Build Environment'
-description: 'Sets up Ruby and CocoaPods dependencies for Markdown Shelf'
+description: 'Sets up the CocoaPods and stylesheet build dependencies'
 runs:
   using: "composite"
   steps:
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+
+    - name: Install locked stylesheet dependencies and regenerate CSS
+      shell: bash
+      working-directory: Tools/GitHub-style-generator
+      run: |
+        npm ci --ignore-scripts --no-audit --no-fund
+        make -B
+
     - name: Set up Ruby
       uses: ruby/setup-ruby@v1
       with:

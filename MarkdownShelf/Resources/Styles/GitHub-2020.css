@@ -187,6 +187,24 @@ body ol.no-list {
   padding: 0;
   list-style-type: none;
 }
+body :where(ol:not([type])) {
+  list-style-type: decimal;
+}
+body :where(ol, ul) :where(ol:not([type])) {
+  list-style-type: lower-roman;
+}
+body :where(ol, ul) :where(ol, ul) :where(ol:not([type])) {
+  list-style-type: lower-alpha;
+}
+body :where(ul:not([type])) {
+  list-style-type: disc;
+}
+body :where(ol, ul, menu, dir) :where(ul:not([type])) {
+  list-style-type: circle;
+}
+body :where(ol, ul, menu, dir) :where(ol, ul, menu, dir) :where(ul:not([type])) {
+  list-style-type: square;
+}
 body ol[type="a s"] {
   list-style-type: lower-alpha;
 }
