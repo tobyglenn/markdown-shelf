@@ -51,6 +51,8 @@ struct LoadedDocument {
         var recents: [ShelfItem] = []
         var folders: [ShelfItem] = []
         var state = State.idle
+        /// Goes up each time the Mac is reached again, when open documents may be out of date.
+        var visits = 0
         var id: String { pairing.sid }
     }
 
@@ -61,6 +63,8 @@ struct LoadedDocument {
 
     private(set) var macs: [Mac] = []
     private(set) var github: [GitHubLocation] = []
+    /// Goes up after every successful check, so an open folder knows when to look again.
+    private(set) var checks = 0
     @ObservationIgnored private var clients: [String: ShelfClient] = [:]
     @ObservationIgnored private let files = SavedFiles()
 
@@ -107,22 +111,59 @@ struct LoadedDocument {
         }
     }
 
-    func refresh(_ server: String) async {
-        guard let client = try? client(server), update(server, { $0.state = .loading }) else { return }
+    /// Looks for new files until cancelled, which is for as long as the app is on screen.
+    func watch() async {
+        await withTaskGroup(of: Void.self) { group in
+            for mac in macs { group.addTask { await self.watch(mac.id) } }
+        }
+    }
+
+    private func watch(_ server: String) async {
+        await clients[server]?.restart()
+        var arriving = true
+        var pause = 0.5
+        while !Task.isCancelled {
+            // Wi-Fi is often not back yet right after unlocking, so the first tries come quickly.
+            if await refresh(server, quietly: true, arriving: arriving) {
+                arriving = false
+                pause = 5
+            } else { pause = min(pause * 2, 5) }
+            try? await Task.sleep(for: .seconds(pause))
+        }
+    }
+
+    /// Changes when an open document may have changed on its Mac.
+    func stamp(_ source: DocumentSource) -> [Double]? {
+        guard case .mac(let server, let id, _) = source, let mac = macs.first(where: { $0.id == server }) else { return nil }
+        return [Double(mac.visits), mac.recents.first { $0.id == id }?.modified?.timeIntervalSince1970 ?? 0]
+    }
+
+    /// Returns whether the Mac answered.
+    @discardableResult func refresh(_ server: String, quietly: Bool = false, arriving: Bool = true) async -> Bool {
+        guard let client = try? client(server), let before = macs.first(where: { $0.id == server }) else { return false }
+        if !quietly { update(server) { $0.state = .loading } }
+        if before.state == .offline { await client.restart() }
         do {
             let recents = try await items(client.request("recents"))
             let folders = try await items(client.request("roots"))
+            let returned = arriving || before.state != .online
+            let changed = recents != before.recents || folders != before.folders
+            checks += 1
+            guard returned || changed else { return true }
             update(server) {
                 $0.recents = recents
                 $0.folders = folders
                 $0.state = .online
+                if returned { $0.visits += 1 }
             }
             files.encode(Index(recents: recents, folders: folders), "\(server)/index.json")
             await saveCopies(of: recents, server: server, client: client)
-        } catch is CancellationError {
-            update(server) { $0.state = .idle }
+            return true
         } catch {
-            update(server) { $0.state = .offline }
+            // The app left the screen, so this says nothing about the Mac.
+            let stopped = Task.isCancelled || error is CancellationError
+            if !stopped || !quietly { update(server) { $0.state = stopped ? .idle : .offline } }
+            return false
         }
     }
 

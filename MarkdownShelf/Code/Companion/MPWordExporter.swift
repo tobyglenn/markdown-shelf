@@ -336,21 +336,31 @@ private struct ZipWriter {
 
     mutating func add(_ name: String, _ text: String) { add(name, Data(text.utf8)) }
 
+    // Joined from a list: older Swift compilers give up on one long chain of `+`.
+    private static func join(_ parts: Data...) -> Data {
+        parts.reduce(into: Data()) { $0.append($1) }
+    }
+
     mutating func add(_ name: String, _ data: Data) {
-        let crc = ~data.reduce(UInt32.max) { Self.table[Int(($0 ^ UInt32($1)) & 0xFF)] ^ ($0 >> 8) }
-        let path = Data(name.utf8), offset = UInt32(output.count)
-        let shared = Self.little(UInt16(20)) + Self.little(UInt16(0x0800)) + Self.little(UInt16(0))
-            + Self.little(UInt16(0)) + Self.little(UInt16(0x21)) + Self.little(crc)
-            + Self.little(UInt32(data.count)) + Self.little(UInt32(data.count))
-            + Self.little(UInt16(path.count)) + Self.little(UInt16(0))
-        output += Self.little(UInt32(0x0403_4B50)) + shared + path + data
-        directory += Self.little(UInt32(0x0201_4B50)) + Self.little(UInt16(20)) + shared
-            + Data(count: 10) + Self.little(offset) + path
+        var crc = UInt32.max
+        for byte in data {
+            let index = Int((crc ^ UInt32(byte)) & 0xFF)
+            crc = Self.table[index] ^ (crc >> 8)
+        }
+        crc = ~crc
+        let path = Data(name.utf8), offset = UInt32(output.count), size = Self.little(UInt32(data.count))
+        let zero = Self.little(UInt16(0)), version = Self.little(UInt16(20))
+        let shared = Self.join(version, Self.little(UInt16(0x0800)), zero, zero, Self.little(UInt16(0x21)),
+                               Self.little(crc), size, size, Self.little(UInt16(path.count)), zero)
+        output.append(Self.join(Self.little(UInt32(0x0403_4B50)), shared, path, data))
+        directory.append(Self.join(Self.little(UInt32(0x0201_4B50)), version, shared,
+                                   Data(count: 10), Self.little(offset), path))
         count += 1
     }
 
     func finish() -> Data {
-        output + directory + Self.little(UInt32(0x0605_4B50)) + Data(count: 4) + Self.little(count) + Self.little(count)
-            + Self.little(UInt32(directory.count)) + Self.little(UInt32(output.count)) + Self.little(UInt16(0))
+        let total = Self.little(count)
+        return Self.join(output, directory, Self.little(UInt32(0x0605_4B50)), Data(count: 4), total, total,
+                         Self.little(UInt32(directory.count)), Self.little(UInt32(output.count)), Self.little(UInt16(0)))
     }
 }

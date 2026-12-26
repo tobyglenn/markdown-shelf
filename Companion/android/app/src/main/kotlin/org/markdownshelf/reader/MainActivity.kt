@@ -93,7 +93,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        library.refreshAll()
+        library.startWatching()
+    }
+
+    override fun onStop() {
+        library.stopWatching()
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -259,7 +264,7 @@ private fun MacHeader(library: Library, mac: PairedMac) {
         }
     }
     if (mac.state == MacState.Offline) {
-        Note("Showing saved copies. Open the app on this Mac and join the same network, then pull to refresh.")
+        Note("Showing saved copies. Open the app on this Mac and join the same network.")
     }
     if (confirming) AlertDialog(
         onDismissRequest = { confirming = false },
@@ -284,9 +289,9 @@ private fun FolderScreen(library: Library, screen: Screen.Folder) {
     var items by remember(screen) { mutableStateOf<List<ShelfItem>?>(null) }
     var problem by remember(screen) { mutableStateOf<String?>(null) }
     var attempts by remember(screen) { mutableStateOf(0) }
-    LaunchedEffect(screen, attempts) {
-        problem = null
-        problem = attempt { items = library.contents(screen.server, screen.item.id) }
+    LaunchedEffect(screen, attempts, library.checks) {
+        val failure = attempt { items = library.contents(screen.server, screen.item.id) }
+        problem = if (items == null) failure else null
     }
     ShelfScaffold(screen.item.name, back = { library.screens.removeAt(library.screens.lastIndex) }) { modifier ->
         val found = items
