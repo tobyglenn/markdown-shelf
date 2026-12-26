@@ -24,8 +24,8 @@ class ShelfClient(private val context: Context, private val pairing: ShelfPairin
     private class Link(val socket: Socket, val input: DataInputStream, val session: ShelfSession)
 
     private val lock = Mutex()
-    private var link: Link? = null
-    private var failedAt = 0L
+    @Volatile private var link: Link? = null
+    @Volatile private var failedAt = 0L
 
     suspend fun request(op: String, vararg fields: Pair<String, String>): ShelfMessage = withContext(Dispatchers.IO) {
         val message = ShelfMessage(JSONObject(mapOf("op" to op, *fields)))
@@ -46,6 +46,12 @@ class ShelfClient(private val context: Context, private val pairing: ShelfPairin
     }
 
     suspend fun disconnect() = lock.withLock { drop() }
+
+    /** Gives up on a connection that may have died while the phone slept, so the next request opens a new one at once. */
+    suspend fun restart() = withContext(Dispatchers.IO) {
+        failedAt = 0
+        link?.socket?.close()
+    }
 
     private fun drop() {
         link?.socket?.close()
@@ -73,12 +79,15 @@ class ShelfClient(private val context: Context, private val pairing: ShelfPairin
             launch(Dispatchers.IO) { results.send(attempt(InetSocketAddress(host, pairing.port))) }
         } + launch(Dispatchers.IO) { results.send(discover()?.let(::attempt)) }
         var found: Link? = null
-        for (i in attempts.indices) {
-            found = results.receive()
-            if (found != null) break
+        try {
+            for (i in attempts.indices) {
+                found = results.receive()
+                if (found != null) break
+            }
+        } finally { // Also when cancelled, which can't interrupt a socket that is still connecting.
+            attempts.forEach { it.cancel() }
+            sockets.filter { it !== found?.socket }.forEach(Socket::close)
         }
-        attempts.forEach { it.cancel() }
-        sockets.filter { it !== found?.socket }.forEach(Socket::close)
         failedAt = if (found == null) System.nanoTime() else 0
         found ?: throw ShelfException.Unreachable()
     }

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.1]
+
+### Fixed
+
+- The phone apps show files you just opened on the Mac without pulling to refresh. They look again when you open the app or unlock the phone, keep trying until the Mac answers, and check every few seconds while they are on screen
+- An open document updates when it changes on the Mac, and keeps its reading position
+
 ## [1.0.0]
 
 The first version of Markdown Shelf, based on MacDown 3000 version 3000.0.9.

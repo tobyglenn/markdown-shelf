@@ -55,6 +55,7 @@ struct ReaderView: View {
                 Button("OK") { linkProblem = nil }
             } message: { Text($0) }
             .onChange(of: scale) { page.setScale(scale) }
+            .onChange(of: library.stamp(source)) { Task { await load() } }
             .refreshable { await load() }
             .task {
                 page.image = { [library, source] in try await library.image($0, for: source) }
@@ -71,6 +72,7 @@ struct ReaderView: View {
     private var baseName: String { (source.name as NSString).deletingPathExtension }
 
     private func load() async {
+        let updating = document != nil
         problem = nil
         do {
             if document == nil, let saved = library.saved(source) {
@@ -78,9 +80,10 @@ struct ReaderView: View {
                 document = saved
             }
             let loaded = try await library.load(source)
-            if loaded.text != document?.text { try await page.show(loaded.text, scale: scale) }
+            if loaded.text != document?.text { try await page.show(loaded.text, scale: scale, stay: document != nil) }
             document = loaded
         } catch is CancellationError {} catch {
+            if updating { return } // Keep showing what is already on screen.
             document = nil
             problem = error.shelfMessage
         }
@@ -162,7 +165,7 @@ private struct PageView: UIViewRepresentable {
     private var ready = false
     private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
 
-    func show(_ text: String, scale: Double) async throws {
+    func show(_ text: String, scale: Double, stay: Bool = false) async throws {
         if !ready {
             try await withCheckedThrowingContinuation { done in
                 loading = done
@@ -170,8 +173,8 @@ private struct PageView: UIViewRepresentable {
             }
             ready = true
         }
-        _ = try await view.callAsyncJavaScript("return showMarkdown(text, { assets, links, scale })",
-                                               arguments: ["text": text, "assets": Self.assets, "links": Self.links, "scale": scale], contentWorld: .page)
+        _ = try await view.callAsyncJavaScript("return showMarkdown(text, { assets, links, scale, stay })",
+                                               arguments: ["text": text, "assets": Self.assets, "links": Self.links, "scale": scale, "stay": stay], contentWorld: .page)
     }
 
     func setScale(_ scale: Double) { view.evaluateJavaScript("setScale(\(scale))") }

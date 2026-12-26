@@ -31,9 +31,7 @@ struct HomeView: View {
             case .credits: CreditsView()
             }
         }
-        .onChange(of: phase, initial: true) { _, phase in
-            if phase == .active { Task { await library.refreshAll() } }
-        }
+        .task(id: watched) { if watched != nil { await library.watch() } }
         .onOpenURL { url in
             do { offered = try ShelfPairing.parse(url.absoluteString) } catch { problem = error.shelfMessage }
         }
@@ -52,6 +50,9 @@ struct HomeView: View {
             Button("OK") { problem = nil }
         } message: { Text($0) }
     }
+
+    /// The Macs to look for new files on, or nil while the app is off screen.
+    private var watched: [String]? { phase == .background ? nil : library.macs.map(\.id) }
 
     /// One screen at a time on a phone. On wider screens the files stay beside the document.
     @ViewBuilder private var layout: some View {
@@ -181,7 +182,7 @@ private struct MacSections: View {
             .textCase(nil)
         } footer: {
             if mac.state == .offline {
-                Text("Can’t reach this Mac. Open the app there and join the same network, then pull to refresh.")
+                Text("Can’t reach this Mac. Open the app there and join the same network.")
             }
         }
         .confirmationDialog("Forget \(mac.pairing.name)?", isPresented: $confirming, titleVisibility: .visible) {
@@ -279,12 +280,14 @@ struct FolderView: View {
         .navigationTitle(place.item.name)
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
-        .task { await load() }
+        .task(id: library.checks) { await load() }
     }
 
     private func load() async {
-        problem = nil
-        do { items = try await library.contents(of: place) } catch is CancellationError {} catch {
+        do {
+            items = try await library.contents(of: place)
+            problem = nil
+        } catch is CancellationError {} catch {
             if items == nil { problem = error.shelfMessage }
         }
     }
