@@ -13,51 +13,82 @@ import Cocoa
 
     private static let key = "MPRememberedFolders"
     private static let limit = 40
-    private let sandboxed = ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil
+    #if MP_APP_STORE
+    private static let runningInSandbox = true
+    #else
+    private static let runningInSandbox = ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil
+    #endif
+    private let sandboxed: Bool
+    private let defaults: UserDefaults
     private var folders: [Folder] = []
     private var declined: Set<String> = []
     private var scoped: [String: URL] = [:]
+    private var unavailable: Set<String> = []
 
-    private override init() {
+    init(defaults: UserDefaults = .standard, sandboxed: Bool = FolderAccess.runningInSandbox) {
+        self.defaults = defaults
+        self.sandboxed = sandboxed
         super.init()
-        if let data = UserDefaults.standard.data(forKey: Self.key),
+        if let data = defaults.data(forKey: Self.key),
            let saved = try? JSONDecoder().decode([Folder].self, from: data) {
-            folders = saved
+            folders = Array(saved.prefix(Self.limit))
         }
-        if sandboxed { folders = folders.compactMap(restore) }
+        if sandboxed {
+            folders = folders.compactMap(restore)
+            save()
+        }
     }
+
+    deinit { scoped.values.forEach { $0.stopAccessingSecurityScopedResource() } }
 
     private func restore(_ folder: Folder) -> Folder? {
         guard let bookmark = folder.bookmark else { return nil }
         var stale = false
-        guard let url = try? URL(resolvingBookmarkData: bookmark, options: .withSecurityScope,
-                                 relativeTo: nil, bookmarkDataIsStale: &stale) else { return folder }
-        guard url.startAccessingSecurityScopedResource() else { return folder }
+        guard let url = try? URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope, .withoutUI, .withoutMounting],
+                                 relativeTo: nil, bookmarkDataIsStale: &stale),
+              url.startAccessingSecurityScopedResource() else {
+            // Keep the bookmark for removable volumes. Never substitute an unverified
+            // folder that happens to exist at the old path.
+            unavailable.insert(folder.path)
+            return folder
+        }
         var updated = folder
-        updated.path = url.path
-        scoped[url.path] = url
+        updated.path = url.standardizedFileURL.path
+        scoped.updateValue(url, forKey: updated.path)?.stopAccessingSecurityScopedResource()
         if stale, let fresh = try? url.bookmarkData(options: .withSecurityScope) { updated.bookmark = fresh }
         return updated
     }
 
     private func save() {
-        UserDefaults.standard.set(try? JSONEncoder().encode(folders), forKey: Self.key)
+        guard let data = try? JSONEncoder().encode(folders) else { return }
+        defaults.set(data, forKey: Self.key)
     }
 
     /// Project folders, most recently opened first.
     @objc var projectFolders: [URL] {
-        folders.filter { $0.project && FileManager.default.fileExists(atPath: $0.path) }
-            .map { URL(fileURLWithPath: $0.path, isDirectory: true) }
+        folders.compactMap { folder in
+            var directory: ObjCBool = false
+            guard folder.project, !unavailable.contains(folder.path),
+                  FileManager.default.fileExists(atPath: folder.path, isDirectory: &directory), directory.boolValue
+            else { return nil }
+            return scoped[folder.path] ?? URL(fileURLWithPath: folder.path, isDirectory: true)
+        }
     }
 
     @objc(rememberFolder:asProject:) func remember(_ url: URL, asProject project: Bool) {
         let path = url.standardizedFileURL.path
+        unavailable.remove(path)
+        declined.remove(path)
         let old = folders.first { $0.path == path }
         let bookmark = sandboxed ? try? url.bookmarkData(options: .withSecurityScope) : nil
         folders.removeAll { $0.path == path }
         folders.insert(Folder(path: path, bookmark: bookmark ?? old?.bookmark,
                               project: project || old?.project == true), at: 0)
-        folders = Array(folders.prefix(Self.limit))
+        while folders.count > Self.limit {
+            let path = folders.removeLast().path
+            scoped.removeValue(forKey: path)?.stopAccessingSecurityScopedResource()
+            unavailable.remove(path)
+        }
         save()
     }
 
@@ -80,8 +111,8 @@ import Cocoa
     func request(paths: Set<String>, documentURL: URL?, window: NSWindow?, userInitiated: Bool,
                  granted: @escaping () -> Void) {
         let blocked = paths.filter(isBlocked)
-        guard !blocked.isEmpty, let window = window, window.attachedSheet == nil else { return }
-        let folder = Self.commonFolder(of: blocked, startingAt: documentURL?.deletingLastPathComponent())
+        guard let folder = Self.requestedFolder(for: blocked, documentURL: documentURL),
+              let window = window, window.attachedSheet == nil else { return }
         guard userInitiated || !declined.contains(folder.path) else { return }
 
         let alert = NSAlert()
@@ -104,20 +135,24 @@ import Cocoa
             panel.prompt = "Allow"
             panel.message = "Choose “\(folder.lastPathComponent)” to allow access to it."
             panel.beginSheetModal(for: window) { result in
-                guard result == .OK, let url = panel.url else { return }
+                guard result == .OK, let url = panel.url else {
+                    self.declined.insert(folder.path)
+                    return
+                }
                 self.remember(url, asProject: false)
                 granted()
             }
         }
     }
 
-    static func commonFolder(of paths: Set<String>, startingAt start: URL?) -> URL {
-        var folder = (start ?? URL(fileURLWithPath: paths.sorted()[0]).deletingLastPathComponent()).standardizedFileURL
-        func contains(_ path: String) -> Bool {
-            let root = folder.path == "/" ? "/" : folder.path + "/"
-            return URL(fileURLWithPath: path).standardizedFileURL.path.hasPrefix(root)
-        }
-        while folder.path != "/", !paths.allSatisfy(contains) { folder.deleteLastPathComponent() }
-        return folder
+    /// Do not suggest access to the entire home folder or disk just because the
+    /// document and one of its images live in different directories.
+    static func requestedFolder(for paths: Set<String>, documentURL: URL?) -> URL? {
+        guard let first = paths.min() else { return nil }
+        let folder = documentURL?.deletingLastPathComponent().standardizedFileURL
+        if let folder = folder, paths.allSatisfy({
+            URL(fileURLWithPath: $0).standardizedFileURL.path.hasPrefix(folder.path + "/")
+        }) { return folder }
+        return URL(fileURLWithPath: first).standardizedFileURL.deletingLastPathComponent()
     }
 }

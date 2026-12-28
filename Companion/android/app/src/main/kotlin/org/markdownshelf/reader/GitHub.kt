@@ -1,5 +1,7 @@
 package org.markdownshelf.reader
 
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -8,7 +10,8 @@ import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import org.json.JSONObject
 
-class GitHubException(message: String) : Exception(message)
+/** [temporary]: GitHub couldn't answer just now, which says nothing about the file itself. */
+class GitHubException(message: String, val temporary: Boolean = false) : Exception(message)
 
 /** A file, folder or repository on GitHub, parsed from a pasted address. */
 data class GitHubLocation(val owner: String, val repo: String, val ref: String? = null, val path: String = "", val isFile: Boolean = false) {
@@ -33,6 +36,9 @@ data class GitHubLocation(val owner: String, val repo: String, val ref: String? 
     fun toJson(): JSONObject = JSONObject().put("owner", owner).put("repo", repo).put("ref", ref).put("path", path)
 
     companion object {
+        private val ownerPattern = Regex("[A-Za-z0-9_-]{1,100}")
+        private val repoPattern = Regex("[A-Za-z0-9_.-]{1,100}")
+
         fun fromJson(json: JSONObject) = GitHubLocation(
             json.getString("owner"), json.getString("repo"), json.optString("ref").ifEmpty { null }, json.getString("path"), true,
         )
@@ -42,25 +48,30 @@ data class GitHubLocation(val owner: String, val repo: String, val ref: String? 
             var text = input.trim().replace(" ", "%20")
             if ("://" !in text) {
                 val hosts = listOf("github.com/", "www.github.com/", "raw.githubusercontent.com/")
-                text = if (hosts.any(text::startsWith)) "https://$text" else "https://github.com/$text"
+                text = if (hosts.any { text.startsWith(it, ignoreCase = true) }) "https://$text" else "https://github.com/$text"
             }
             val uri = try { URI(text) } catch (_: Exception) { return null }
-            if (uri.scheme != "https" && uri.scheme != "http") return null
+            if (uri.scheme?.lowercase() !in setOf("https", "http") || uri.userInfo != null || uri.port != -1) return null
             val parts = uri.path.orEmpty().split("/").filter(String::isNotEmpty)
-            if (parts.size < 2 || ".." in parts) return null
+            if (parts.size < 2 || parts.any { it == "." || it == ".." || it.any(Char::isISOControl) }) return null
             val base = GitHubLocation(parts[0], parts[1].removeSuffix(".git"))
+            if (!ownerPattern.matches(base.owner) || !repoPattern.matches(base.repo) || base.repo in setOf(".", "..")) return null
             return when (uri.host?.lowercase()) {
                 "raw.githubusercontent.com" -> {
                     if (parts.size < 4) return null
                     var rest = parts.drop(2)
-                    if (rest.size > 3 && rest[0] == "refs" && (rest[1] == "heads" || rest[1] == "tags")) rest = rest.drop(2)
+                    if (rest[0] == "refs" && (rest[1] == "heads" || rest[1] == "tags")) {
+                        if (rest.size < 4) return null
+                        rest = rest.drop(2)
+                    }
                     base.copy(ref = rest[0], path = rest.drop(1).joinToString("/"), isFile = true)
                 }
                 "github.com", "www.github.com" -> {
-                    if (parts.size <= 3) return base
-                    if (parts[2] !in listOf("blob", "tree", "raw", "edit")) return null
+                    if (parts.size == 2) return base
+                    if (parts.size < 4 || parts[2] !in listOf("blob", "tree", "raw", "edit")) return null
                     val path = parts.drop(4).joinToString("/")
-                    base.copy(ref = parts[3], path = path, isFile = parts[2] != "tree" && path.isNotEmpty())
+                    if (parts[2] != "tree" && path.isEmpty()) return null
+                    base.copy(ref = parts[3], path = path, isFile = parts[2] != "tree")
                 }
                 else -> null
             }
@@ -70,29 +81,46 @@ data class GitHubLocation(val owner: String, val repo: String, val ref: String? 
 
 /** Blocking calls: use them off the main thread. */
 object GitHubClient {
-    private const val LIMIT = 10_000_000
+    internal const val LIMIT = 10_000_000
     private val extensions = setOf("md", "markdown", "mdown", "mkd")
+
+    internal fun problem(status: Int): GitHubException? = when (status) {
+        200 -> null
+        404 -> GitHubException("GitHub couldn’t find that. Private repositories aren’t supported.")
+        403, 429 -> GitHubException("GitHub is limiting requests from this network. Try again later.", temporary = true)
+        else -> GitHubException("GitHub answered with an error ($status).", temporary = true)
+    }
 
     fun get(address: String): ByteArray {
         val connection = URL(address).openConnection() as HttpURLConnection
         connection.connectTimeout = 15_000
         connection.readTimeout = 30_000
         try {
-            when (val status = connection.responseCode) {
-                200 -> {}
-                404 -> throw GitHubException("GitHub couldn’t find that. Private repositories aren’t supported.")
-                403, 429 -> throw GitHubException("GitHub is limiting requests from this network. Try again later.")
-                else -> throw GitHubException("GitHub answered with an error ($status).")
-            }
+            problem(connection.responseCode)?.let { throw it }
             if (connection.contentLengthLong > LIMIT) throw GitHubException("That file is too large to open.")
-            return connection.inputStream.use { it.readBytes() }
+            return connection.inputStream.use(::readBody)
         } finally {
             connection.disconnect()
         }
     }
 
-    fun markdownFiles(location: GitHubLocation): List<String> {
-        val tree = JSONObject(String(get(location.treeUrl))).getJSONArray("tree")
+    /** Compressed and chunked replies often have no usable Content-Length. */
+    internal fun readBody(input: InputStream): ByteArray {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (true) {
+            val count = input.read(buffer, 0, minOf(buffer.size, LIMIT - output.size() + 1))
+            if (count < 0) return output.toByteArray()
+            if (output.size() + count > LIMIT) throw GitHubException("That file is too large to open.")
+            output.write(buffer, 0, count)
+        }
+    }
+
+    fun markdownFiles(location: GitHubLocation): List<String> = markdownFiles(location, JSONObject(String(get(location.treeUrl))))
+
+    internal fun markdownFiles(location: GitHubLocation, response: JSONObject): List<String> {
+        if (response.optBoolean("truncated")) throw GitHubException("GitHub returned only part of this repository. Paste the address of a specific file instead.")
+        val tree = response.getJSONArray("tree")
         val prefix = if (location.path.isEmpty()) "" else location.path + "/"
         return List(tree.length()) { tree.getJSONObject(it) }
             .filter { it.getString("type") == "blob" }.map { it.getString("path") }

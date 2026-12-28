@@ -262,25 +262,16 @@
 
 - (void)testMarkdownProperty
 {
-    // Without window controller loaded, editor outlet is nil
-    // Test that markdown getter returns nil when editor is not loaded
-    NSString *markdown = self.document.markdown;
-    XCTAssertNil(markdown,
-                 @"Markdown should be nil when editor is not loaded");
-
-    // Test that setter doesn't crash (messaging nil is safe in Objective-C)
-    XCTAssertNoThrow(self.document.markdown = @"# Test",
-                     @"Setting markdown should not throw");
-
-    // After setting, still returns nil because editor is not loaded
-    markdown = self.document.markdown;
-    XCTAssertNil(markdown,
-                 @"Markdown should still be nil after setting when editor is not loaded");
-
-    // Test setting to nil
+    XCTAssertNil(self.document.markdown, @"A new document has no buffered text yet");
+    // A GitHub or piped import may arrive before the editor outlet is connected.
+    // It must also be available to autosave during that interval.
+    self.document.markdown = @"# Test";
+    XCTAssertEqualObjects(self.document.markdown, @"# Test");
+    XCTAssertEqualObjects([self.document dataOfType:@"net.daringfireball.markdown" error:NULL],
+                          [@"# Test" dataUsingEncoding:NSUTF8StringEncoding]);
     self.document.markdown = nil;
     XCTAssertNil(self.document.markdown,
-                 @"Setting markdown to nil should not crash");
+                 @"Clearing a pending import should remove the buffered text");
 }
 
 - (void)testAutosavesInPlaceRespectsPreference

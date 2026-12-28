@@ -34,6 +34,24 @@ struct HomeView: View {
             }
         }
         .task(id: watched) { if watched != nil { await library.watch() } }
+        .onChange(of: phase) {
+            if phase == .active, library.pairingProblem != nil { library.restorePairings() }
+        }
+        // A document can still be open in the other pane, or in a second window.
+        .onChange(of: library.macs.map(\.id)) { _, ids in
+            folders.removeAll { !ids.contains($0.server) }
+            documents.removeAll {
+                if case .mac(let server, _, _) = $0 { return !ids.contains(server) }
+                return false
+            }
+        }
+        .onChange(of: library.github) { old, current in
+            guard old.count > current.count else { return }
+            documents.removeAll {
+                if case .github(let location) = $0 { return old.contains(location) && !current.contains(location) }
+                return false
+            }
+        }
         .onOpenURL { url in
             do { offered = try ShelfPairing.parse(url.absoluteString) } catch { problem = error.shelfMessage }
         }
@@ -54,7 +72,7 @@ struct HomeView: View {
     }
 
     /// The Macs to look for new files on, or nil while the app is off screen.
-    private var watched: [String]? { phase == .background ? nil : library.macs.map(\.id) }
+    private var watched: [String]? { phase == .background ? nil : library.macs.map(\.pairing.did) }
 
     /// One screen at a time on a phone. On wider screens the files stay beside the document.
     @ViewBuilder private var layout: some View {
@@ -102,12 +120,18 @@ struct HomeView: View {
 
     private var files: some View {
         List {
+            if let problem = library.pairingProblem {
+                Section {
+                    Text(problem)
+                    Button("Try Again") { library.restorePairings() }
+                }
+            }
             ForEach(library.macs) { MacSections(mac: $0, search: search) }
             if !library.github.isEmpty { githubSection }
         }
         .overlay {
             if connecting { ProgressView("Connecting to your Mac…") }
-            else if library.macs.isEmpty && library.github.isEmpty { welcome }
+            else if library.pairingProblem == nil && library.macs.isEmpty && library.github.isEmpty { welcome }
         }
         .navigationTitle("Markdown Shelf")
         .searchable(text: $search, prompt: "Find a file")
@@ -154,6 +178,7 @@ private struct MacSections: View {
     var mac: Library.Mac
     var search: String
     @State private var confirming = false
+    @State private var forgetProblem: String?
 
     private func matches(_ item: ShelfItem) -> Bool {
         search.isEmpty || item.name.localizedCaseInsensitiveContains(search)
@@ -189,8 +214,13 @@ private struct MacSections: View {
             }
         }
         .confirmationDialog("Forget \(mac.pairing.name)?", isPresented: $confirming, titleVisibility: .visible) {
-            Button("Forget This Mac", role: .destructive) { library.forget(mac.id) }
+            Button("Forget This Mac", role: .destructive) {
+                do { try library.forget(mac.id) } catch { forgetProblem = error.localizedDescription }
+            }
         } message: { Text("Its saved copies are deleted from this device. Files on the Mac aren’t affected.") }
+        .alert("Couldn’t forget this Mac", isPresented: .constant(forgetProblem != nil), presenting: forgetProblem) { _ in
+            Button("OK") { forgetProblem = nil }
+        } message: { Text($0) }
 
         if !mac.folders.filter(matches).isEmpty {
             Section("Project folders") {
@@ -258,11 +288,11 @@ struct FileRow: View {
 struct FolderView: View {
     @Environment(Library.self) private var library
     var place: FolderPlace
-    @State private var items: [ShelfItem]?
+    @State private var listing: FolderListing?
     @State private var problem: String?
 
     var body: some View {
-        List(items ?? []) { item in
+        List(listing?.items ?? []) { item in
             if item.isFolder {
                 NavigationLink(value: Place.folder(FolderPlace(server: place.server, item: item))) { Label(item.name, systemImage: "folder") }
             } else {
@@ -274,10 +304,16 @@ struct FolderView: View {
                 ContentUnavailableView {
                     Label("Couldn’t open this folder", systemImage: "folder")
                 } description: { Text(problem) } actions: { Button("Try Again") { Task { await load() } } }
-            } else if items == nil {
+            } else if listing == nil {
                 ProgressView()
-            } else if items?.isEmpty == true {
+            } else if listing?.items.isEmpty == true {
                 ContentUnavailableView("No Markdown files", systemImage: "folder")
+            }
+        }
+        .safeAreaInset(edge: .top) {
+            if listing?.isSavedCopy == true {
+                Text("Mac offline. Only saved files can be opened.").font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity).padding(.vertical, 6).background(.bar)
             }
         }
         .navigationTitle(place.item.name)
@@ -288,10 +324,11 @@ struct FolderView: View {
 
     private func load() async {
         do {
-            items = try await library.contents(of: place)
+            listing = try await library.contents(of: place)
             problem = nil
         } catch is CancellationError {} catch {
-            if items == nil { problem = error.shelfMessage }
+            listing = nil
+            problem = error.shelfMessage
         }
     }
 }
@@ -303,7 +340,7 @@ struct GitHubView: View {
     @State private var location: GitHubLocation?
     @State private var files: [String] = []
     @State private var message: String?
-    @State private var busy = false
+    @State private var searchTask: Task<Void, Never>?
 
     var body: some View {
         NavigationStack {
@@ -312,8 +349,14 @@ struct GitHubView: View {
                     TextField("owner/repo or a github.com address", text: $address)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                         .submitLabel(.go).onSubmit(find)
+                        .onChange(of: address) {
+                            searchTask?.cancel()
+                            searchTask = nil
+                            files = []
+                            message = nil
+                        }
                 } footer: { Text(message ?? "Works with public files, folders and repositories.") }
-                if busy { ProgressView() }
+                if searchTask != nil { ProgressView() }
                 if !files.isEmpty, let location {
                     Section("Markdown files") {
                         ForEach(files, id: \.self) { file in
@@ -326,9 +369,10 @@ struct GitHubView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Find", action: find).disabled(address.isEmpty || busy) }
+                ToolbarItem(placement: .confirmationAction) { Button("Find", action: find).disabled(address.isEmpty || searchTask != nil) }
             }
         }
+        .onDisappear { searchTask?.cancel() }
     }
 
     private func finish(_ location: GitHubLocation) {
@@ -337,6 +381,7 @@ struct GitHubView: View {
     }
 
     private func find() {
+        guard searchTask == nil else { return }
         files = []
         guard let parsed = GitHubLocation.parse(address) else {
             message = GitHubError.badAddress.errorDescription
@@ -344,14 +389,18 @@ struct GitHubView: View {
         }
         if parsed.isFile { return finish(parsed) }
         location = parsed
-        busy = true
         message = nil
-        Task {
+        searchTask = Task {
             do {
-                files = try await GitHubClient.markdownFiles(in: parsed)
+                let result = try await GitHubClient.markdownFiles(in: parsed)
+                guard !Task.isCancelled else { return }
+                files = result
                 if files.isEmpty { message = "There are no Markdown files there." }
-            } catch { message = error.localizedDescription }
-            busy = false
+            } catch {
+                guard !Task.isCancelled else { return }
+                message = error.localizedDescription
+            }
+            searchTask = nil
         }
     }
 }

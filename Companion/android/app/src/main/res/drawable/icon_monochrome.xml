@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same three books and shelf, with the hash cut out for themed launchers. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="648" android:viewportHeight="648">
+    <group android:translateX="108" android:translateY="108">
+        <path android:fillColor="#FFFFFFFF"
+            android:pathData="M126,126 L76,129 Q60,130 62,146 L73,294 Q74,307 88,307 H126 Z M306,135 L364,140 Q380,141 378,157 L367,294 Q366,307 352,307 H306 Z" />
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+            android:pathData="M154,100 H278 Q294,100 294,116 V307 H138 V116 Q138,100 154,100 Z
+                M203,142 H217 L213,170 H234 L238,142 H252 L248,170 H269 V184 H246 L243,209 H263 V223 H241 L237,252 H223 L227,223 H206 L202,252 H188 L192,223 H172 V209 H194 L197,184 H178 V170 H199 Z
+                M211,184 L208,209 H229 L232,184 Z" />
+        <path android:fillColor="#FFFFFFFF"
+            android:pathData="M59,319 H373 Q380,319 380,326 V338 Q380,345 373,345 H59 Q52,345 52,338 V326 Q52,319 59,319 Z" />
+    </group>
+</vector>

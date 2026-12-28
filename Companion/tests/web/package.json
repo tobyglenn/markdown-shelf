@@ -1,0 +1,10 @@
+{
+  "name": "markdown-shelf-reader-tests",
+  "private": true,
+  "scripts": {
+    "test": "node --test reader.test.cjs"
+  },
+  "devDependencies": {
+    "jsdom": "31.3.0"
+  }
+}

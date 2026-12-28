@@ -2,9 +2,15 @@ import CryptoKit
 import Foundation
 import Network
 
+protocol ShelfConnection: Actor {
+    func request(_ op: String, _ fields: [String: String]) async throws -> ShelfMessage
+    func restart()
+    func invalidate()
+}
+
 /// Talks to one paired Mac. Requests run one at a time over a connection that
 /// is reopened when needed.
-actor ShelfClient {
+actor ShelfClient: ShelfConnection {
     private struct Link {
         var connection: NWConnection
         var session: ShelfSession
@@ -14,7 +20,9 @@ actor ShelfClient {
     private let deviceName: String
     private var link: Link?
     private var failedAt: Date?
-    private var last: Task<ShelfMessage, Error>?
+    private var last: UUID?
+    private var requests: [UUID: Task<ShelfMessage, Error>] = [:]
+    private var invalidated = false
 
     init(pairing: ShelfPairing, deviceName: String) {
         self.pairing = pairing
@@ -22,23 +30,42 @@ actor ShelfClient {
     }
 
     func request(_ op: String, _ fields: [String: String] = [:]) async throws -> ShelfMessage {
-        let previous = last
+        try Task.checkCancellation()
+        guard !invalidated else { throw CancellationError() }
+        let previous = last.flatMap { requests[$0] }
+        let id = UUID()
         let task = Task { () throws -> ShelfMessage in
             _ = await previous?.result
             try Task.checkCancellation()
             return try await self.perform(op, fields)
         }
-        last = task
-        let reply = try await task.value
+        last = id
+        requests[id] = task
+        defer {
+            requests[id] = nil
+            if last == id { last = nil }
+        }
+        let reply = try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: { task.cancel() }
+        try Task.checkCancellation()
+        guard !invalidated else { throw CancellationError() }
         guard reply.header["ok"] as? Bool == true else {
             throw ShelfError.remote(reply.header["error"] as? String ?? "unreadable")
         }
         return reply
     }
 
-    func disconnect() {
+    private func disconnect() {
         link?.connection.cancel()
         link = nil
+    }
+
+    /// A forgotten or replaced pairing must never reopen its connection.
+    func invalidate() {
+        invalidated = true
+        for task in requests.values { task.cancel() }
+        disconnect()
     }
 
     /// Gives up on a connection that may have died in the background, so the next request opens a new one at once.
@@ -53,18 +80,26 @@ actor ShelfClient {
             // The Mac may have gone away since the last request, so try once more on a new connection.
             if let reply = try? await Self.exchange(message, over: open) { return reply }
             disconnect()
+            try Task.checkCancellation()
         }
         // A page with many pictures shouldn't wait for each one while the Mac is away.
         if let failedAt, failedAt.timeIntervalSinceNow > -5 { throw ShelfError.closed }
         let open: Link
         do { open = try await connect() } catch {
+            try Task.checkCancellation()
             failedAt = Date()
             throw error
+        }
+        guard !Task.isCancelled, !invalidated else {
+            open.connection.cancel()
+            throw CancellationError()
         }
         failedAt = nil
         link = open
         do {
-            _ = try await Self.exchange(ShelfMessage(header: ["op": "hello", "device": deviceName]), over: open)
+            let hello = try await Self.exchange(ShelfMessage(header: ["op": "hello", "device": deviceName]), over: open)
+            if op == "hello" || hello.header["ok"] as? Bool != true { return hello }
+            try Task.checkCancellation()
             return try await Self.exchange(message, over: open)
         } catch {
             disconnect()

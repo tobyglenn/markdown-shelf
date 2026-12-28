@@ -18,6 +18,7 @@ import Cocoa
     private let baseURL: URL?
     private var relations: [(id: String, type: String, target: String, external: Bool)] = []
     private var media: [(name: String, data: Data)] = []
+    private var embeddedBytes = 0
     private var orderedLists: [(id: Int, start: Int)] = []
     private var nextDrawing = 1
 
@@ -284,6 +285,7 @@ import Cocoa
         guard let picture = picture(source) else { return run(alt.isEmpty ? source : "[\(alt)]", style) }
         let name = "image\(media.count + 1).\(picture.type)"
         media.append((name, picture.data))
+        embeddedBytes += picture.data.count
         let relation = relate("image", "media/" + name, external: false)
         let scale = min(1, 468 / max(picture.size.width, 1))   // text width in points
         let cx = Int(picture.size.width * scale * 12700), cy = Int(picture.size.height * scale * 12700)
@@ -292,17 +294,38 @@ import Cocoa
         return "<w:r><w:drawing><wp:inline><wp:extent cx=\"\(cx)\" cy=\"\(cy)\"/><wp:docPr id=\"\(id)\" name=\"\(name)\" descr=\"\(escape(alt))\"/><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\"><pic:pic><pic:nvPicPr><pic:cNvPr id=\"\(id)\" name=\"\(name)\"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed=\"\(relation)\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"\(cx)\" cy=\"\(cy)\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"
     }
 
-    /// Local and data: images only. Exporting never contacts a web server.
+    /// Only embed an image from the local document's folder or a data URL.
+    /// An imported GitHub document must never include a file from this Mac.
     private func picture(_ source: String) -> (data: Data, type: String, size: CGSize)? {
-        guard let url = URL(string: source, relativeTo: baseURL)?.absoluteURL,
-              url.isFileURL || url.scheme == "data",
-              let data = try? Data(contentsOf: url.isFileURL ? URL(fileURLWithPath: url.path) : url),
-              let image = NSImage(data: data), image.size.width > 0, image.size.height > 0 else { return nil }
+        let remaining = 128 * 1024 * 1024 - embeddedBytes
+        let limit = min(ShelfLibrary.maxImage, remaining)
+        guard limit > 0, media.count < 4096,
+              let url = URL(string: source, relativeTo: baseURL)?.absoluteURL else { return nil }
+        let data: Data
+        if url.isFileURL {
+            guard let base = baseURL, base.isFileURL, url.host?.isEmpty != false else { return nil }
+            let folder = base.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath()
+            let file = URL(fileURLWithPath: url.path).standardizedFileURL.resolvingSymlinksInPath()
+            guard file.path.hasPrefix(folder.path == "/" ? "/" : folder.path + "/"),
+                  let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                  values.isRegularFile == true, let size = values.fileSize, size <= limit,
+                  let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+            defer { try? handle.close() }
+            guard let bytes = try? handle.read(upToCount: limit + 1), bytes.count == size else { return nil }
+            data = bytes
+        } else {
+            guard url.scheme == "data", source.lowercased().hasPrefix("data:image/"), source.utf8.count <= limit * 2,
+                  let bytes = try? Data(contentsOf: url), bytes.count <= limit else { return nil }
+            data = bytes
+        }
+        guard let image = NSImage(data: data), image.size.width > 0, image.size.height > 0,
+              image.size.width * image.size.height <= 64_000_000 else { return nil }
         if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return (data, "png", image.size) }
         if data.starts(with: [0xFF, 0xD8]) { return (data, "jpeg", image.size) }
         if data.starts(with: Data("GIF8".utf8)) { return (data, "gif", image.size) }
         guard let tiff = image.tiffRepresentation,
-              let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return nil }
+              let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]),
+              png.count <= remaining else { return nil }
         return (png, "png", image.size)
     }
 

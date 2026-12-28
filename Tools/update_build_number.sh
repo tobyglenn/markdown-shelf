@@ -1,6 +1,16 @@
 #!/bin/bash
 
-if [ "$CI" == "true" ]; then
+# The store app, Quick Look extension and framework inherit one numeric version
+# from Xcode. A Git suffix such as ".post2" is invalid in a store archive.
+if [ "${CONFIGURATION:-}" = AppStore ]; then
+    if ! [[ ${MARKETING_VERSION:-} =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && ${CURRENT_PROJECT_VERSION:-} =~ ^[1-9][0-9]*$ ]]; then
+        echo "error: AppStore needs a numeric marketing version and a positive build number." >&2
+        exit 1
+    fi
+    exit 0
+fi
+
+if [ "${CI:-}" == "true" ]; then
     echo "Skipping build number update script under CI."
     exit 0
 fi
@@ -16,9 +26,7 @@ fi
 set -o errexit
 set -o nounset
 
-pushd `dirname $0` > /dev/null
-source $(pwd -P)/utils.sh
-popd > /dev/null
+source "$(cd "$(dirname "$0")" && pwd -P)/utils.sh"
 
 BUILD_VERSION=$(get_build_version)
 SHORT_VERSION=$(get_short_version)

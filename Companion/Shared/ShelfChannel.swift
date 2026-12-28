@@ -36,15 +36,30 @@ struct ShelfPairing: Codable, Equatable, Identifiable {
 
     static func parse(_ text: String) throws -> ShelfPairing {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let parts = URLComponents(string: trimmed), parts.scheme == "mdshelf", parts.host == "pair",
-              let value = parts.queryItems?.first(where: { $0.name == "d" })?.value,
-              let json = Data(shelfBase64URL: value),
+        let prefix = "mdshelf://pair?d="
+        guard trimmed.utf8.count <= 4096, trimmed.hasPrefix(prefix),
+              let json = Data(shelfBase64URL: String(trimmed.dropFirst(prefix.count))),
               let pairing = try? JSONDecoder().decode(ShelfPairing.self, from: json),
-              pairing.v == 1, pairing.deviceID != nil, pairing.secret != nil,
-              // The ID names a folder on the phone, so it can only be plain characters.
-              pairing.sid.range(of: "^[A-Za-z0-9-]+$", options: .regularExpression) != nil, pairing.port != 0
+              pairing.v == 1, pairing.port != 0, pairing.secret != nil,
+              pairing.did.range(of: #"\A[A-Fa-f0-9]{32}\z"#, options: .regularExpression) != nil,
+              // A server ID is both a Bonjour instance and a folder beside the GitHub cache.
+              pairing.sid.range(of: #"\A[A-Za-z0-9-]{1,63}\z"#, options: .regularExpression) != nil,
+              pairing.sid.lowercased() != "github",
+              !pairing.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              pairing.name.utf8.count <= 255,
+              !pairing.name.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }),
+              pairing.hosts.count <= 8, pairing.hosts.allSatisfy(validHost)
         else { throw ShelfError.badPairingCode }
         return pairing
+    }
+
+    /// v1 sends numeric IPv4 addresses. An empty list falls back to Bonjour.
+    private static func validHost(_ host: String) -> Bool {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        return parts.count == 4 && parts.allSatisfy { part in
+            guard let number = UInt8(part) else { return false }
+            return String(number) == part
+        }
     }
 }
 

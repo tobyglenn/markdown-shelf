@@ -9,11 +9,17 @@ function relativePath(address) {
 }
 
 const hasScheme = (address) => /^([a-z][a-z0-9+.-]*:|\/\/)/i.test(address);
+// Keep export metadata outside the document. Only a link rewritten by this
+// reader can have its original, sanitized destination restored on export.
+const originals = new WeakMap();
+const relativeImages = new WeakMap();
 
-function slug(text, used) {
+function slug(text, used, nextSuffix) {
   const base = text.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-") || "section";
   let name = base;
-  for (let n = 1; used.has(name); n++) name = `${base}-${n}`;
+  let n = nextSuffix.get(base) || 1;
+  while (used.has(name)) name = `${base}-${n++}`;
+  nextSuffix.set(base, n);
   used.add(name);
   return name;
 }
@@ -34,14 +40,23 @@ function showMarkdown(text, options = {}) {
   const html = parser.render(markdown).replace(/(<t[hd]) style="text-align:(left|center|right)"/g, '$1 align="$2"');
   const clean = window.DOMPurify.sanitize(html, {
     RETURN_DOM_FRAGMENT: true,
-    FORBID_TAGS: ["style", "form", "button", "textarea", "select", "iframe", "object", "embed", "audio", "video"],
-    FORBID_ATTR: ["style", "srcset"],
-    ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel|data):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i,
+    USE_PROFILES: { html: true },
+    ALLOW_DATA_ATTR: false,
+    FORBID_TAGS: ["style", "form", "button", "textarea", "select", "iframe", "object", "embed", "audio", "video", "source", "area", "template"],
+    FORBID_ATTR: ["style", "srcset", "ping", "formaction", "background", "autofocus", "target", "download"],
+    ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i,
   });
 
   for (const image of clean.querySelectorAll("img")) {
-    const path = relativePath(image.getAttribute("src"));
-    if (path) image.src = (options.assets || "") + encodeURIComponent(path);
+    const source = image.getAttribute("src");
+    const path = relativePath(source);
+    if (path) {
+      relativeImages.set(image, path);
+      image.src = (options.assets || "") + encodeURIComponent(path);
+    } else if (source && !/^(?:https?:\/\/|\/\/|data:image\/(?:png|gif|jpeg|webp|avif|bmp|heic|svg\+xml)[;,])/i.test(source)) {
+      image.removeAttribute("src");
+    }
+    image.referrerPolicy = "no-referrer";
     image.loading = "lazy";
     image.addEventListener("error", () => {
       const note = document.createElement("span");
@@ -54,10 +69,16 @@ function showMarkdown(text, options = {}) {
   for (const link of clean.querySelectorAll("a[href]")) {
     const path = relativePath(link.getAttribute("href"));
     if (!path) continue;
-    link.dataset.original = link.getAttribute("href");
+    originals.set(link, link.getAttribute("href"));
     link.href = (options.links || "") + encodeURIComponent(path);
   }
-  for (const input of clean.querySelectorAll("input")) input.disabled = true;
+  for (const input of clean.querySelectorAll("input")) {
+    if (input.type !== "checkbox") input.remove();
+    else {
+      input.removeAttribute("src");
+      input.disabled = true;
+    }
+  }
   for (const table of clean.querySelectorAll("table")) {
     const box = document.createElement("div");
     box.className = "table";
@@ -65,10 +86,14 @@ function showMarkdown(text, options = {}) {
     box.append(table);
   }
   const used = new Set();
-  for (const heading of clean.querySelectorAll("h1, h2, h3, h4, h5, h6")) heading.id = slug(heading.textContent, used);
+  const nextSuffix = new Map();
+  for (const heading of clean.querySelectorAll("h1, h2, h3, h4, h5, h6")) heading.id = slug(heading.textContent, used, nextSuffix);
   for (const code of clean.querySelectorAll("pre code[class*=language-]")) {
     const language = /language-([\w+#.-]+)/.exec(code.className)?.[1];
-    if (window.hljs.getLanguage(language)) window.hljs.highlightElement(code);
+    // Keep very large code listings readable without blocking the web view.
+    if (language && window.hljs.getLanguage(language) && !code.childElementCount && code.textContent.length <= 100000) {
+      window.hljs.highlightElement(code);
+    }
   }
 
   const top = options.stay ? window.scrollY : 0;
@@ -82,15 +107,48 @@ function setScale(scale) {
   document.documentElement.style.setProperty("--scale", String(scale));
 }
 
-/** The rendered document on its own, for sharing as a web page. */
-function exportedBody() {
-  const copy = document.getElementById("document").cloneNode(true);
-  for (const link of copy.querySelectorAll("a[data-original]")) {
-    link.setAttribute("href", link.dataset.original);
-    delete link.dataset.original;
-  }
-  return copy.innerHTML;
+/** The apps supply a new random marker for each export. Only real, relative
+ * image nodes can request embedding. Ordinary text is never treated as a URL. */
+function exportedDocument(marker) {
+  const page = document.getElementById("document");
+  const copy = page.cloneNode(true);
+  const links = page.querySelectorAll("a");
+  copy.querySelectorAll("a").forEach((link, index) => {
+    const original = originals.get(links[index]);
+    if (original) link.setAttribute("href", original);
+  });
+  const images = page.querySelectorAll("img");
+  const indices = new Map();
+  copy.querySelectorAll("img").forEach((image, index) => {
+    const path = relativeImages.get(images[index]);
+    if (!path) return;
+    if (!indices.has(path)) indices.set(path, indices.size);
+    image.setAttribute("src", marker + indices.get(path));
+  });
+  return { body: copy.innerHTML, sources: Array.from(indices.keys()) };
 }
+
+// Synthetic document routes only work inside a live reader. Do not turn them
+// into broken PDF annotations. Keep ordinary web URLs and restore the view.
+const printLinks = new WeakMap();
+function prepareForPrint() {
+  for (const link of document.querySelectorAll("main a[href]")) {
+    if (!originals.has(link)) continue;
+    printLinks.set(link, link.getAttribute("href"));
+    link.removeAttribute("href");
+  }
+}
+
+function finishPrinting() {
+  for (const link of document.querySelectorAll("main a")) {
+    if (!printLinks.has(link)) continue;
+    link.setAttribute("href", printLinks.get(link));
+    printLinks.delete(link);
+  }
+}
+
+window.addEventListener("beforeprint", prepareForPrint);
+window.addEventListener("afterprint", finishPrinting);
 
 document.addEventListener("click", (event) => {
   const link = event.target.closest("a[href]");
@@ -99,5 +157,7 @@ document.addEventListener("click", (event) => {
   event.preventDefault();
   let id = target.slice(1);
   try { id = decodeURIComponent(id); } catch { /* Use it as written. */ }
-  document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
+  const targetElement = document.getElementById("document").querySelector("#" + CSS.escape(id || "top"));
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  targetElement?.scrollIntoView({ behavior: reduceMotion ? "instant" : "smooth" });
 });

@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.print.PrintManager
-import android.util.Base64
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -30,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,8 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
 import java.io.ByteArrayInputStream
-import java.io.File
 import java.io.IOException
+import java.util.UUID
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +52,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
 
 @Composable
@@ -62,8 +61,9 @@ fun ReaderScreen(library: Library, source: Source) {
     var document by remember(source) { mutableStateOf<LoadedDocument?>(null) }
     var problem by remember(source) { mutableStateOf<String?>(null) }
     var notice by remember(source) { mutableStateOf<String?>(null) }
-    var attempts by remember(source) { mutableStateOf(0) }
+    var attempts by remember(source) { mutableIntStateOf(0) }
     var sharing by remember { mutableStateOf(false) }
+    var exporting by remember { mutableStateOf(false) }
     var sizing by remember { mutableStateOf(false) }
     val page = remember(source) {
         ReaderPage(context, image = { library.image(it, source) }, openWeb = { url ->
@@ -74,7 +74,6 @@ fun ReaderScreen(library: Library, source: Source) {
     }
     DisposableEffect(page) { onDispose { page.view.destroy() } }
     LaunchedEffect(page, attempts, library.stamp(source)) {
-        val updating = document != null
         problem = null
         val failure = attempt {
             if (document == null) library.saved(source)?.let { page.show(it.text, library.scale); document = it }
@@ -82,7 +81,7 @@ fun ReaderScreen(library: Library, source: Source) {
             if (loaded.text != document?.text) page.show(loaded.text, library.scale, stay = document != null)
             document = loaded
         }
-        if (failure != null && !updating) { // Otherwise keep showing what is already on screen.
+        if (failure != null) {
             problem = failure
             document = null
         }
@@ -92,9 +91,16 @@ fun ReaderScreen(library: Library, source: Source) {
     val baseName = source.name.substringBeforeLast('.')
     fun share(action: suspend () -> Unit) {
         sharing = false
-        scope.launch { notice = attempt(action) }
+        exporting = true
+        scope.launch { try { notice = attempt(action) } finally { exporting = false } }
     }
-    ShelfScaffold(source.name, back = { library.screens.removeAt(library.screens.lastIndex) }, actions = {
+    suspend fun send(name: String, type: String, data: ByteArray) {
+        val file = library.shareCopy(source, name, data)
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.share", file)
+        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
+    }
+    ShelfScaffold(source.name, back = library::back, actions = {
         Box {
             IconButton({ sizing = true }) { Icon(painterResource(R.drawable.ic_text_size), "Text size") }
             DropdownMenu(sizing, { sizing = false }) {
@@ -104,11 +110,13 @@ fun ReaderScreen(library: Library, source: Source) {
             }
         }
         Box {
-            IconButton({ sharing = true }, enabled = document != null) { Icon(painterResource(R.drawable.ic_share), "Share") }
+            IconButton({ sharing = true }, enabled = document != null && !exporting) {
+                if (exporting) CircularProgressIndicator() else Icon(painterResource(R.drawable.ic_share), "Share")
+            }
             DropdownMenu(sharing, { sharing = false }) {
                 DropdownMenuItem({ Text("Print or save as PDF") }, { share { page.print(context, baseName) } })
-                DropdownMenuItem({ Text("Share web page") }, { share { context.shareFile("$baseName.html", "text/html", page.html(baseName).toByteArray()) } })
-                DropdownMenuItem({ Text("Share Markdown") }, { share { context.shareFile("$baseName.md", "text/markdown", document?.text.orEmpty().toByteArray()) } })
+                DropdownMenuItem({ Text("Share web page") }, { share { send("$baseName.html", "text/html", page.html(baseName).toByteArray()) } })
+                DropdownMenuItem({ Text("Share Markdown") }, { share { send("$baseName.md", "text/markdown", document?.text.orEmpty().toByteArray()) } })
             }
         }
     }) { modifier ->
@@ -142,19 +150,9 @@ fun CreditsScreen(library: Library) {
     LaunchedEffect(page) {
         page.show(listOf("credits.md", "vendor/LICENSES.md").joinToString("\n") { path -> context.assets.open(path).use { String(it.readBytes()) } }, library.scale)
     }
-    ShelfScaffold("Credits", back = { library.screens.removeAt(library.screens.lastIndex) }) { modifier ->
+    ShelfScaffold("Credits", back = library::back) { modifier ->
         AndroidView({ page.view }, modifier)
     }
-}
-
-private suspend fun Context.shareFile(name: String, type: String, data: ByteArray) {
-    val file = withContext(Dispatchers.IO) {
-        val folder = File(cacheDir, "shared").apply { deleteRecursively(); mkdirs() }
-        File(folder, name.replace("/", "-")).apply { writeBytes(data) }
-    }
-    val uri = FileProvider.getUriForFile(this, "$packageName.share", file)
-    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri)
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
 }
 
 /** The web view that draws a document. It loads only the bundled page, the document's own images and pictures from the web. */
@@ -166,6 +164,8 @@ class ReaderPage(
     private val openDocument: (String) -> Unit,
 ) : WebViewClient() {
     private val loaded = CompletableDeferred<Unit>()
+    private val assets = ORIGIN + "image/" + UUID.randomUUID() + "/"
+    private val links = ORIGIN + "link/" + UUID.randomUUID() + "/"
 
     val view = WebView(context).apply {
         settings.javaScriptEnabled = true
@@ -179,7 +179,7 @@ class ReaderPage(
 
     suspend fun show(text: String, scale: Float, stay: Boolean = false) {
         loaded.await()
-        val options = JSONObject().put("assets", ASSETS).put("links", LINKS).put("scale", scale.toDouble()).put("stay", stay)
+        val options = JSONObject().put("assets", assets).put("links", links).put("scale", scale.toDouble()).put("stay", stay)
         evaluate("showMarkdown(${JSONObject.quote(text)}, $options)")
     }
 
@@ -193,17 +193,14 @@ class ReaderPage(
 
     /** One file with the styles and local images inside it. */
     suspend fun html(title: String): String {
-        var body = JSONArray("[${evaluate("exportedBody()")}]").getString(0)
-        for (match in Regex(Regex.escape(ASSETS) + "([^\"]+)").findAll(body).toSet()) {
-            val picture = try { image(Uri.decode(match.groupValues[1])) } catch (_: Exception) { continue }
-            body = body.replace("\"${match.value}\"", "\"data:${picture.mime};base64,${Base64.encodeToString(picture.data, Base64.NO_WRAP)}\"")
+        val marker = "shelf-" + UUID.randomUUID() + "-"
+        val result = evaluate("exportedDocument(${JSONObject.quote(marker)})")
+        return withContext(Dispatchers.Default) {
+            val styles = listOf("vendor/highlight.css", "reader.css").joinToString("\n") { path ->
+                context.assets.open(path).use { String(it.readBytes()) }
+            }
+            webPage(title, styles, JSONObject(result), marker, image)
         }
-        val styles = listOf("vendor/highlight.css", "reader.css").joinToString("\n") { path -> context.assets.open(path).use { String(it.readBytes()) } }
-        return """<!DOCTYPE html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title.replace("&", "&amp;").replace("<", "&lt;")}</title><style>$styles</style></head>
-<body><main>$body</main></body></html>
-"""
     }
 
     private suspend fun evaluate(script: String): String =
@@ -216,10 +213,11 @@ class ReaderPage(
         val address = request.url.toString()
         if (!address.startsWith(ORIGIN)) return null
         return try {
-            if (address.startsWith(ASSETS)) {
-                val picture = runBlocking { image(Uri.decode(address.removePrefix(ASSETS))) }
+            if (address.startsWith(assets)) {
+                val picture = runBlocking { image(Uri.decode(address.removePrefix(assets))) }
                 WebResourceResponse(picture.mime, null, ByteArrayInputStream(picture.data))
             } else {
+                if (!address.startsWith(APP)) throw IOException()
                 val path = address.removePrefix(APP)
                 val type = when (path.substringAfterLast('.')) { "html" -> "text/html"; "css" -> "text/css"; else -> "text/javascript" }
                 WebResourceResponse(type, "utf-8", context.assets.open(path))
@@ -233,7 +231,8 @@ class ReaderPage(
         val address = request.url.toString()
         when {
             !request.hasGesture() -> {}
-            address.startsWith(LINKS) -> openDocument(Uri.decode(address.removePrefix(LINKS)))
+            address.startsWith(links) -> openDocument(Uri.decode(address.removePrefix(links)))
+            address.startsWith(ORIGIN) -> {}
             request.url.scheme in listOf("http", "https", "mailto", "tel") -> openWeb(request.url)
         }
         return true
@@ -243,7 +242,5 @@ class ReaderPage(
         const val ORIGIN = "https://shelf.invalid/"
         const val APP = ORIGIN + "app/"
         const val START = APP + "reader.html"
-        const val ASSETS = ORIGIN + "image/"
-        const val LINKS = ORIGIN + "link/"
     }
 }

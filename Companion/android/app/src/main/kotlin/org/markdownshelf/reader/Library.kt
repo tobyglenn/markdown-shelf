@@ -5,7 +5,6 @@ import android.os.Build
 import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.util.AtomicFile
 import android.webkit.MimeTypeMap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -18,8 +17,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.KeyStore
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -27,7 +29,9 @@ import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -43,7 +47,9 @@ data class ShelfItem(val id: String, val name: String, val folder: String?, val 
                 it.getString("id"), it.getString("name"), it.optString("folder").ifEmpty { null },
                 if (it.has("modified")) (it.getDouble("modified") * 1000).toLong() else null, it.optLong("size"), it.optBoolean("dir"),
             )
-        }
+        }.distinctBy { it.id }
+
+        fun cached(items: JSONArray?): List<ShelfItem> = runCatching { list(items) }.getOrDefault(emptyList())
     }
 }
 
@@ -75,24 +81,35 @@ data class PairedMac(
 )
 
 class LoadedDocument(val text: String, val isSavedCopy: Boolean = false)
+class LoadedFolder(val items: List<ShelfItem>, val isSavedCopy: Boolean = false)
 class Picture(val data: ByteArray, val mime: String)
+class StorageException : Exception("Couldn’t save the changes on this phone. Check available storage and try again.")
+val ShelfException.Remote.noLongerShared get() = code == "denied" || code == "unknown"
 
 class Library(application: Application) : AndroidViewModel(application) {
     private val files = SavedFiles(File(application.filesDir, "shelf"))
     private val store = PairingStore(File(application.filesDir, "pairings"))
     private val preferences = application.getSharedPreferences("reader", 0)
-    private val clients = mutableMapOf<String, ShelfClient>()
+    // The reader's image requests run on WebView worker threads.
+    private val clients = ConcurrentHashMap<String, ShelfClient>()
+    private val removedGitHub = ConcurrentHashMap<GitHubLocation, Int>()
+    private val shared = File(application.cacheDir, "shared")
     private val deviceName: String =
         Settings.Global.getString(application.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL
 
     val screens = mutableStateListOf<Screen>(Screen.Home)
+    fun back() {
+        if (screens.size > 1) screens.removeAt(screens.lastIndex)
+    }
+
     var macs by mutableStateOf(store.load().map { pairing ->
+        clients[pairing.sid] = ShelfClient(application, pairing, deviceName)
         val index = files.json("${pairing.sid}/index.json")
-        PairedMac(pairing, ShelfItem.list(index?.optJSONArray("recents")), ShelfItem.list(index?.optJSONArray("folders")))
+        PairedMac(pairing, ShelfItem.cached(index?.optJSONArray("recents")), ShelfItem.cached(index?.optJSONArray("folders")))
     })
         private set
     var github by mutableStateOf(files.json("github.json")?.optJSONArray("files")
-        ?.let { list -> List(list.length()) { GitHubLocation.fromJson(list.getJSONObject(it)) } }.orEmpty())
+        ?.let { list -> List(list.length()) { runCatching { GitHubLocation.fromJson(list.getJSONObject(it)) }.getOrNull() }.filterNotNull() }.orEmpty())
         private set
     /** Goes up after every successful check, so an open folder knows when to look again. */
     var checks by mutableIntStateOf(0)
@@ -106,43 +123,60 @@ class Library(application: Application) : AndroidViewModel(application) {
             preferences.edit { putFloat("scale", savedScale) }
         }
 
-    private fun client(server: String): ShelfClient = clients.getOrPut(server) {
-        val mac = macs.firstOrNull { it.pairing.sid == server } ?: throw ShelfException.Unreachable()
-        ShelfClient(getApplication(), mac.pairing, deviceName)
-    }
+    private fun client(server: String): ShelfClient = clients[server] ?: throw ShelfException.Unreachable()
+    private var watching = false
 
     /** Connects before saving, so a mistyped or expired code is never kept. */
     suspend fun pair(pairing: ShelfPairing) {
         val client = ShelfClient(getApplication(), pairing, deviceName)
-        client.request("hello", "device" to deviceName)
+        val updated: List<PairedMac>
+        try {
+            client.request("hello", "device" to deviceName)
+            updated = macs.filter { it.pairing.sid != pairing.sid } + PairedMac(pairing)
+            store.save(updated.map { it.pairing })
+        } catch (error: Exception) {
+            client.disconnect()
+            throw error
+        }
+        watchers.remove(pairing.sid)?.cancel()
         clients.put(pairing.sid, client)?.disconnect()
-        macs = macs.filter { it.pairing.sid != pairing.sid } + PairedMac(pairing)
-        store.save(macs.map { it.pairing })
-        refresh(pairing.sid)
-        watch(pairing.sid)
+        macs = updated
+        if (watching) watch(pairing.sid, restart = false)
     }
 
     fun forget(server: String) {
+        val updated = macs.filter { it.pairing.sid != server }
+        store.save(updated.map { it.pairing })
         watchers.remove(server)?.cancel()
-        clients.remove(server)?.let { viewModelScope.launch { it.disconnect() } }
-        macs = macs.filter { it.pairing.sid != server }
-        store.save(macs.map { it.pairing })
+        clients.remove(server)?.disconnect()
+        macs = updated
         files.remove(server)
+        clearSharedFiles()
     }
 
     fun refreshAll() = macs.forEach { mac -> viewModelScope.launch { refresh(mac.pairing.sid) } }
 
     /** Looks for new files for as long as the app is on screen. */
-    fun startWatching() = macs.forEach { watch(it.pairing.sid) }
+    fun startWatching() {
+        watching = true
+        macs.forEach { watch(it.pairing.sid) }
+    }
 
     fun stopWatching() {
+        watching = false
         watchers.values.forEach { it.cancel() }
         watchers.clear()
     }
 
-    private fun watch(server: String) {
+    override fun onCleared() {
+        stopWatching()
+        clients.values.forEach { it.disconnect() }
+        clients.clear()
+    }
+
+    private fun watch(server: String, restart: Boolean = true) {
         val job = viewModelScope.launch {
-            clients[server]?.restart()
+            if (restart) clients[server]?.restart()
             var arriving = true
             var pause = 500L
             while (true) {
@@ -169,25 +203,26 @@ class Library(application: Application) : AndroidViewModel(application) {
     /** Returns whether the Mac answered. */
     suspend fun refresh(server: String, quietly: Boolean = false, arriving: Boolean = true): Boolean {
         val before = macs.firstOrNull { it.pairing.sid == server } ?: return false
+        val client = clients[server] ?: return false
         if (!quietly) update(server) { it.copy(state = MacState.Loading) }
         try {
-            val client = client(server)
             if (before.state == MacState.Offline) client.restart()
             val recents = ShelfItem.list(client.request("recents").header.optJSONArray("items"))
             val folders = ShelfItem.list(client.request("roots").header.optJSONArray("items")).map { it.copy(isFolder = true) }
+            if (clients[server] !== client) return false
             val returned = arriving || before.state != MacState.Online
             update(server) { it.copy(recents = recents, folders = folders, state = MacState.Online, visits = if (returned) it.visits + 1 else it.visits) }
             checks++
             if (returned || recents != before.recents || folders != before.folders) withContext(Dispatchers.IO) {
                 files.write("$server/index.json", JSONObject().put("recents", JSONArray(recents.map { it.toJson() }))
-                    .put("folders", JSONArray(folders.map { it.toJson() })).toString().toByteArray())
+                    .put("folders", JSONArray(folders.map { it.toJson() })).toString().toByteArray()) { clients[server] === client }
                 saveCopies(recents, server, client)
             }
             return true
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            update(server) { it.copy(state = MacState.Offline) }
+            if (clients[server] === client) update(server) { it.copy(state = MacState.Offline) }
             return false
         }
     }
@@ -196,13 +231,36 @@ class Library(application: Application) : AndroidViewModel(application) {
     private suspend fun saveCopies(items: List<ShelfItem>, server: String, client: ShelfClient) {
         for (item in items) {
             val path = "$server/${files.key(item.id)}.md"
-            if (item.size >= 1_000_000 || files.modified(path) >= (item.modified ?: Long.MAX_VALUE)) continue
-            try { files.write(path, client.request("file", "id" to item.id).body) } catch (_: ShelfException.Remote) { /* Skip this one. */ }
+            // The Mac can be ahead of this phone's clock, or a file can be
+            // restored to an older revision. Compare the source timestamps.
+            if (item.size >= 1_000_000 || (item.modified != null && files.modified(path) == item.modified)) continue
+            if (clients[server] !== client) return
+            try {
+                val reply = client.request("file", "id" to item.id)
+                files.write(path, reply.body, item.modified) { clients[server] === client }
+            } catch (error: ShelfException.Remote) {
+                if (error.noLongerShared) files.remove(path) { clients[server] === client }
+            }
         }
     }
 
-    suspend fun contents(server: String, folder: String): List<ShelfItem> =
-        ShelfItem.list(client(server).request("list", "id" to folder).header.optJSONArray("items"))
+    /** Keep a way back to previously opened documents inside project folders, too. */
+    suspend fun contents(server: String, folder: String): LoadedFolder = withContext(Dispatchers.IO) {
+        val client = client(server)
+        val path = "$server/folders/${files.key(folder)}.json"
+        try {
+            val reply = client.request("list", "id" to folder).header
+            val items = ShelfItem.list(reply.optJSONArray("items"))
+            val data = reply.toString().toByteArray()
+            if (!data.contentEquals(files.read(path))) files.write(path, data) { clients[server] === client }
+            LoadedFolder(items)
+        } catch (error: Exception) {
+            if (error is ShelfException.Remote && error.noLongerShared) files.remove(path) { clients[server] === client }
+            if (error !is ShelfException.Unreachable && error !is IOException) throw error
+            val saved = files.json(path)?.optJSONArray("items") ?: throw error
+            LoadedFolder(ShelfItem.list(saved), isSavedCopy = true)
+        }
+    }
 
     private fun savedPath(source: Source) = when (source) {
         is Source.Mac -> "${source.server}/${files.key(source.id)}.md"
@@ -211,22 +269,35 @@ class Library(application: Application) : AndroidViewModel(application) {
 
     /** The copy on this phone, to show while the current version loads. */
     suspend fun saved(source: Source): LoadedDocument? = withContext(Dispatchers.IO) {
-        files.read(savedPath(source))?.let { LoadedDocument(String(it)) }
+        files.read(savedPath(source))?.let { LoadedDocument(String(it), isSavedCopy = true) }
     }
 
     suspend fun load(source: Source): LoadedDocument = withContext(Dispatchers.IO) {
         val path = savedPath(source)
+        val owner = (source as? Source.Mac)?.let { client(it.server) }
+        val removed = (source as? Source.GitHub)?.let { removedGitHub[it.location] }
+        fun current() = when (source) {
+            is Source.Mac -> clients[source.server] === owner
+            is Source.GitHub -> removedGitHub[source.location] == removed
+        }
         try {
+            var modified: Long? = null
             val data = when (source) {
-                is Source.Mac -> client(source.server).request("file", "id" to source.id).body
+                is Source.Mac -> {
+                    val reply = checkNotNull(owner).request("file", "id" to source.id)
+                    if (reply.header.has("modified")) modified = (reply.header.getDouble("modified") * 1000).toLong()
+                    reply.body
+                }
                 is Source.GitHub -> GitHubClient.text(source.location).toByteArray()
             }
-            files.write(path, data)
-            if (source is Source.GitHub) withContext(Dispatchers.Main) { remember(source.location) }
+            currentCoroutineContext().ensureActive()
+            files.write(path, data, modified, ::current)
+            if (source is Source.GitHub) withContext(Dispatchers.Main) { if (current()) remember(source.location) }
+            if (!current()) throw CancellationException()
             LoadedDocument(String(data))
         } catch (error: Exception) {
-            if (error is ShelfException.Remote) files.remove(path) // No longer shared.
-            if (error !is ShelfException.Unreachable && error !is IOException) throw error
+            if (error is ShelfException.Remote && error.noLongerShared) files.remove(path, ::current)
+            if (!allowsSavedDocument(error)) throw error
             LoadedDocument(String(files.read(path) ?: throw error), isSavedCopy = true)
         }
     }
@@ -236,11 +307,14 @@ class Library(application: Application) : AndroidViewModel(application) {
         when (source) {
             is Source.Mac -> {
                 val saved = "${source.server}/images/${files.key(source.id + "\n" + path)}"
+                val client = client(source.server)
                 try {
-                    val reply = client(source.server).request("asset", "id" to source.id, "path" to path)
-                    files.write(saved, reply.body)
+                    val reply = client.request("asset", "id" to source.id, "path" to path)
+                    files.write(saved, reply.body) { clients[source.server] === client }
                     Picture(reply.body, reply.header.optString("mime"))
-                } catch (error: ShelfException) {
+                } catch (error: Exception) {
+                    if (error is ShelfException.Remote && error.noLongerShared) files.remove(saved) { clients[source.server] === client }
+                    if (error !is ShelfException.Unreachable && error !is IOException) throw error
                     Picture(files.read(saved) ?: throw error, mime(extension))
                 }
             }
@@ -258,11 +332,32 @@ class Library(application: Application) : AndroidViewModel(application) {
         is Source.GitHub -> Source.GitHub(source.location.file(source.location.resolve(path)))
     }
 
-    private fun remember(location: GitHubLocation) = saveGitHub((listOf(location) + github.filter { it != location }).take(30))
+    private fun remember(location: GitHubLocation) {
+        val updated = listOf(location) + github.filter { it != location }
+        updated.drop(30).forEach { files.remove(savedPath(Source.GitHub(it))) }
+        saveGitHub(updated.take(30))
+    }
 
     fun forget(location: GitHubLocation) {
+        removedGitHub.merge(location, 1, Int::plus)
         saveGitHub(github.filter { it != location })
-        files.remove("github/${files.key(location.toString())}.md")
+        files.remove(savedPath(Source.GitHub(location)))
+        clearSharedFiles()
+    }
+
+    private fun clearSharedFiles() = synchronized(shared) { shared.deleteRecursively() }
+
+    suspend fun shareCopy(source: Source, name: String, data: ByteArray): File = withContext(Dispatchers.IO) {
+        val job = currentCoroutineContext()[Job]
+        synchronized(shared) {
+            job?.ensureActive()
+            if (source is Source.Mac) client(source.server)
+            shared.deleteRecursively()
+            shared.mkdirs()
+            // Give each outgoing grant its own URI, even when filenames match.
+            val folder = Files.createTempDirectory(shared.toPath(), "export").toFile()
+            File(folder, name.replace("/", "-")).apply { writeBytes(data) }
+        }
     }
 
     private fun saveGitHub(list: List<GitHubLocation>) {
@@ -271,21 +366,38 @@ class Library(application: Application) : AndroidViewModel(application) {
     }
 }
 
+/** Replace a file only after its complete contents have reached private storage. */
+private fun File.replaceContents(data: ByteArray) {
+    val directory = checkNotNull(parentFile).toPath()
+    Files.createDirectories(directory)
+    val temporary = Files.createTempFile(directory, ".shelf-", ".tmp")
+    try {
+        Files.write(temporary, data)
+        Files.move(temporary, toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    } finally {
+        Files.deleteIfExists(temporary)
+    }
+}
+
 /** Copies kept in the app's private storage. */
 class SavedFiles(private val root: File) {
     fun key(text: String): String = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).copyOf(16).toHex()
-    fun modified(path: String): Long = File(root, path).lastModified()
+    fun modified(path: String): Long? = File(root, path).takeIf { it.isFile }?.lastModified()
     fun read(path: String): ByteArray? = try { File(root, path).readBytes() } catch (_: IOException) { null }
     fun json(path: String): JSONObject? = read(path)?.let { try { JSONObject(String(it)) } catch (_: Exception) { null } }
-    fun remove(path: String) { File(root, path).deleteRecursively() }
+    // Check ownership and mutate files under the same lock. A late network
+    // response cannot recreate a forgotten Mac's folder or change a new pairing.
+    @Synchronized fun remove(path: String, current: () -> Boolean = { true }) {
+        if (current()) File(root, path).deleteRecursively()
+    }
 
-    fun write(path: String, data: ByteArray) {
-        val file = File(root, path)
-        file.parentFile?.mkdirs()
-        AtomicFile(file).run {
-            val stream = startWrite()
-            try { stream.write(data); finishWrite(stream) } catch (_: IOException) { failWrite(stream) }
-        }
+    @Synchronized fun write(path: String, data: ByteArray, modified: Long? = null, current: () -> Boolean = { true }) {
+        if (!current()) return
+        try {
+            val file = File(root, path)
+            file.replaceContents(data)
+            if (modified != null && modified >= 0) file.setLastModified(modified)
+        } catch (_: IOException) { /* An optional offline copy. */ }
     }
 }
 
@@ -313,8 +425,16 @@ private class PairingStore(private val file: File) {
     }
 
     fun save(pairings: List<ShelfPairing>) {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
-        file.writeBytes(cipher.iv + cipher.doFinal(JSONArray(pairings.map { it.toJson() }).toString().toByteArray()))
+        try {
+            if (pairings.isEmpty()) {
+                Files.deleteIfExists(file.toPath())
+                return
+            }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
+            file.replaceContents(cipher.iv + cipher.doFinal(JSONArray(pairings.map { it.toJson() }).toString().toByteArray()))
+        } catch (_: Exception) {
+            throw StorageException()
+        }
     }
 }
 
@@ -328,6 +448,10 @@ val Throwable.shelfMessage: String
         }
         is ShelfException.BadPairingCode -> "That isn’t a pairing code. On your Mac, choose File > Read on Your Phone."
         is ShelfException -> "Can’t reach your Mac. Check that the app is open there and that both are on the same network."
-        is GitHubException -> message.orEmpty()
+        is GitHubException, is StorageException, is ExportTooLarge -> message.orEmpty()
         else -> "Can’t connect. Check your internet connection and try again."
     }
+
+/** Whether a document's saved copy may stand in for the current one. */
+internal fun allowsSavedDocument(error: Exception): Boolean =
+    error is ShelfException.Unreachable || error is IOException || (error is GitHubException && error.temporary)
