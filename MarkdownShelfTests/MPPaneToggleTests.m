@@ -1014,6 +1014,58 @@
     [undoManager endUndoGrouping];
 }
 
+- (void)testImportedMarkdownAndEditsReachTheLivePreview
+{
+    MPPreferences *preferences = [MPPreferences sharedInstance];
+    BOOL manual = preferences.markdownManualRender;
+    @try {
+        preferences.markdownManualRender = NO;
+        XCTAssertTrue([self loadDocumentWindowWithText:@""]);
+        XCTAssertNotNil(self.document.windowControllers.firstObject.window);
+        XCTAssertEqualObjects(self.document.editor.accessibilityIdentifier, @"editor-text-view");
+        XCTAssertNotNil(self.document.preview.webView);
+        XCTAssertTrue(self.document.editorVisible);
+        XCTAssertTrue(self.document.previewVisible);
+
+        // Finish the initial empty page first. The GitHub importer can complete
+        // on either side of that load, and must never leave a blank preview.
+        XCTAssertTrue(MPRunLoopUntil(10, ^BOOL{
+            return !self.document.preview.loading &&
+                [MPPreviewEvaluate(self.document.preview, @"!!document.body") boolValue];
+        }));
+        self.document.remoteBaseURL = [NSURL URLWithString:@"https://raw.githubusercontent.com/o/r/main/"];
+        self.document.markdown = @"# GitHub heading\n\n";
+        XCTAssertEqualObjects(self.document.editor.string, @"# GitHub heading\n\n");
+        XCTAssertTrue(MPRunLoopUntil(10, ^BOOL{
+            return [self.document.html containsString:@"GitHub heading"] &&
+                [MPPreviewEvaluate(self.document.preview, @"document.querySelector('h1')?.textContent")
+                    isEqual:@"GitHub heading"];
+        }), @"An imported document must render without requiring a keystroke");
+        [self typeText:@"**Live edit**"];
+        XCTAssertTrue([self.document.markdown containsString:@"**Live edit**"]);
+        XCTAssertTrue(MPRunLoopUntil(10, ^BOOL{
+            return [self.document.html containsString:@"Live edit"] &&
+                [MPPreviewEvaluate(self.document.preview, @"document.querySelector('strong')?.textContent")
+                    isEqual:@"Live edit"];
+        }));
+    } @finally {
+        [self.document close];
+        preferences.markdownManualRender = manual;
+    }
+}
+
+- (void)testImportedMarkdownIsPreservedUntilTheWindowLoads
+{
+    self.document.markdown = @"# Deferred import";
+    XCTAssertEqualObjects(self.document.markdown, @"# Deferred import");
+    XCTAssertNotNil(MPLoadDocumentWindow(self.document));
+    XCTAssertTrue(MPRunLoopUntil(10, ^BOOL{
+        return [self.document.editor.string isEqual:@"# Deferred import"] &&
+               [self.document.html containsString:@"Deferred import"];
+    }));
+    [self.document close];
+}
+
 - (void)hideEditorPane
 {
     [self.document toggleEditorPane:nil];

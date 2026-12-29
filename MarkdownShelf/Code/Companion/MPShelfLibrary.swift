@@ -75,7 +75,13 @@ final class ShelfLibrary {
 
     private static func contains(_ folder: URL, _ url: URL) -> Bool {
         let root = resolve(folder).path
-        return resolve(url).path.hasPrefix(root == "/" ? "/" : root + "/")
+        let prefix = root == "/" ? "/" : root + "/"
+        let target = resolve(url).path
+        guard target.hasPrefix(prefix) else { return false }
+        // Links, images and symlinks must respect the same exclusions as browsing.
+        return !target.dropFirst(prefix.count).split(separator: "/").contains {
+            $0.hasPrefix(".") || $0 == "node_modules"
+        }
     }
 
     private func root(of url: URL) -> URL? { roots().first { Self.contains($0, url) } }
@@ -93,9 +99,11 @@ final class ShelfLibrary {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard let values = try? URL(fileURLWithPath: url.path)
             .resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey, .isDirectoryKey]) else { return nil }
+        // Readers compare these values to decide when an open document needs refreshing.
+        // Preserve fractions so consecutive saves in the same second remain distinguishable.
         var item: [String: Any] = [
             "id": identify(url), "name": url.lastPathComponent,
-            "modified": Int(values.contentModificationDate?.timeIntervalSince1970 ?? 0), "size": values.fileSize ?? 0,
+            "modified": values.contentModificationDate?.timeIntervalSince1970 ?? 0, "size": values.fileSize ?? 0,
         ]
         if folder {
             guard values.isDirectory != true else { return nil }
@@ -113,10 +121,13 @@ final class ShelfLibrary {
         let children = try FileManager.default.contentsOfDirectory(
             at: folder, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles, .skipsPackageDescendants])
         return children.filter { child in
-            guard Self.contains(root, child) else { return false }
-            let directory = (try? Self.resolve(child).resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
-            return directory ? child.lastPathComponent != "node_modules"
-                : Self.documentTypes.contains(child.pathExtension.lowercased())
+            let resolved = Self.resolve(child)
+            guard Self.contains(root, resolved),
+                  let values = try? resolved.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey, .isPackageKey])
+            else { return false }
+            if values.isDirectory == true { return values.isPackage != true && child.lastPathComponent != "node_modules" }
+            return values.isRegularFile == true && Self.documentTypes.contains(child.pathExtension.lowercased())
+                && Self.documentTypes.contains(resolved.pathExtension.lowercased())
         }.compactMap { describe($0) }.sorted {
             let a = $0["dir"] as? Bool ?? false, b = $1["dir"] as? Bool ?? false
             if a != b { return a }
@@ -124,25 +135,29 @@ final class ShelfLibrary {
         }
     }
 
-    private func read(_ url: URL, limit: Int) throws -> Data {
+    private func read(_ url: URL, limit: Int) throws -> (data: Data, modified: TimeInterval) {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let values = try Self.resolve(url).resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+        let file = URL(fileURLWithPath: Self.resolve(url).path)
+        let values = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .contentModificationDateKey])
         guard values.isRegularFile == true else { throw ShelfError.remote("unreadable") }
         guard (values.fileSize ?? 0) <= limit else { throw ShelfError.remote("too-large") }
-        let data = try Data(contentsOf: url)
-        guard data.count <= limit else { throw ShelfError.remote("too-large") }
-        return data
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        var data = Data()
+        while let chunk = try handle.read(upToCount: min(256 * 1024, limit - data.count + 1)), !chunk.isEmpty {
+            guard data.count + chunk.count <= limit else { throw ShelfError.remote("too-large") }
+            data.append(chunk)
+        }
+        return (data, values.contentModificationDate?.timeIntervalSince1970 ?? 0)
     }
 
     private func file(_ url: URL) throws -> ShelfMessage {
         try checkDocument(url)
-        let data = try read(url, limit: Self.maxDocument)
+        let (data, modified) = try read(url, limit: Self.maxDocument)
         guard String(data: data, encoding: .utf8) != nil else { throw ShelfError.remote("unreadable") }
-        let modified = (try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.contentModificationDateKey]))?
-            .contentModificationDate?.timeIntervalSince1970 ?? 0
         return ShelfMessage(header: ["ok": true, "id": identify(url), "name": url.lastPathComponent,
-                                     "modified": Int(modified)], body: data)
+                                     "modified": modified], body: data)
     }
 
     /// A file the document refers to, confined to its own folder or its project folder.
@@ -158,7 +173,7 @@ final class ShelfLibrary {
     private func asset(_ document: URL, _ path: String) throws -> ShelfMessage {
         let target = try neighbour(path, of: document)
         guard let mime = Self.imageTypes[Self.resolve(target).pathExtension.lowercased()] else { throw ShelfError.remote("denied") }
-        return ShelfMessage(header: ["ok": true, "mime": mime], body: try read(target, limit: Self.maxImage))
+        return ShelfMessage(header: ["ok": true, "mime": mime], body: try read(target, limit: Self.maxImage).data)
     }
 
     private func link(_ document: URL, _ path: String) throws -> ShelfMessage {

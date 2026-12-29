@@ -9,6 +9,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -26,15 +27,22 @@ class ShelfClient(private val context: Context, private val pairing: ShelfPairin
     private val lock = Mutex()
     @Volatile private var link: Link? = null
     @Volatile private var failedAt = 0L
+    @Volatile private var closed = false
 
     suspend fun request(op: String, vararg fields: Pair<String, String>): ShelfMessage = withContext(Dispatchers.IO) {
         val message = ShelfMessage(JSONObject(mapOf("op" to op, *fields)))
         val reply = lock.withLock {
             // The Mac may have gone away since the last request, so try once more on a new connection.
+            if (closed) throw ShelfException.Unreachable()
             link?.let { open -> try { return@withLock exchange(message, open) } catch (_: Exception) { drop() } }
+            if (closed) throw ShelfException.Unreachable()
             val open = connect().also { link = it }
             try {
-                exchange(ShelfMessage(JSONObject(mapOf("op" to "hello", "device" to deviceName))), open)
+                if (closed) throw ShelfException.Unreachable()
+                if (op != "hello") {
+                    val greeting = exchange(ShelfMessage(JSONObject(mapOf("op" to "hello", "device" to deviceName))), open)
+                    if (!greeting.header.optBoolean("ok")) return@withLock greeting
+                }
                 exchange(message, open)
             } catch (error: Exception) {
                 drop()
@@ -45,17 +53,24 @@ class ShelfClient(private val context: Context, private val pairing: ShelfPairin
         reply
     }
 
-    suspend fun disconnect() = lock.withLock { drop() }
+    fun disconnect() {
+        closed = true
+        drop()
+    }
 
     /** Gives up on a connection that may have died while the phone slept, so the next request opens a new one at once. */
     suspend fun restart() = withContext(Dispatchers.IO) {
         failedAt = 0
-        link?.socket?.close()
+        link?.socket?.closeQuietly()
     }
 
     private fun drop() {
-        link?.socket?.close()
+        link?.socket?.closeQuietly()
         link = null
+    }
+
+    private fun Socket.closeQuietly() {
+        try { close() } catch (_: IOException) { /* Already disconnected. */ }
     }
 
     private fun exchange(message: ShelfMessage, link: Link): ShelfMessage {
@@ -73,11 +88,20 @@ class ShelfClient(private val context: Context, private val pairing: ShelfPairin
         val sockets = ConcurrentLinkedQueue<Socket>()
         fun attempt(address: InetSocketAddress): Link? {
             val socket = Socket().also(sockets::add)
-            return try { open(socket, address) } catch (_: Exception) { socket.close(); null }
+            return try { open(socket, address) } catch (_: Exception) { socket.closeQuietly(); null }
         }
         val attempts = pairing.hosts.map { host ->
             launch(Dispatchers.IO) { results.send(attempt(InetSocketAddress(host, pairing.port))) }
-        } + launch(Dispatchers.IO) { results.send(discover()?.let(::attempt)) }
+        } + launch(Dispatchers.IO) {
+            // NSD may be unavailable, busy, or denied. The numeric addresses
+            // from the code can still work independently.
+            val address = try { discover() } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: RuntimeException) {
+                null
+            }
+            results.send(address?.let(::attempt))
+        }
         var found: Link? = null
         try {
             for (i in attempts.indices) {
@@ -86,7 +110,7 @@ class ShelfClient(private val context: Context, private val pairing: ShelfPairin
             }
         } finally { // Also when cancelled, which can't interrupt a socket that is still connecting.
             attempts.forEach { it.cancel() }
-            sockets.filter { it !== found?.socket }.forEach(Socket::close)
+            sockets.filter { it !== found?.socket }.forEach { it.closeQuietly() }
         }
         failedAt = if (found == null) System.nanoTime() else 0
         found ?: throw ShelfException.Unreachable()
@@ -111,13 +135,15 @@ class ShelfClient(private val context: Context, private val pairing: ShelfPairin
         val address = CompletableDeferred<InetSocketAddress?>()
         val listener = object : NsdManager.DiscoveryListener {
             override fun onServiceFound(service: NsdServiceInfo) {
-                if (service.serviceName != pairing.sid) return
-                manager.resolveService(service, object : NsdManager.ResolveListener {
+                if (service.serviceName != pairing.sid || address.isCompleted) return
+                val resolver = object : NsdManager.ResolveListener {
                     override fun onServiceResolved(info: NsdServiceInfo) {
-                        address.complete(info.host?.let { InetSocketAddress(it, info.port) })
+                        address.complete(info.host?.takeIf { info.port in 1..65535 }?.let { InetSocketAddress(it, info.port) })
                     }
                     override fun onResolveFailed(info: NsdServiceInfo, code: Int) { address.complete(null) }
-                })
+                }
+                // This callback runs on Android's NSD thread, outside the calling coroutine.
+                try { manager.resolveService(service, resolver) } catch (_: RuntimeException) { address.complete(null) }
             }
             override fun onStartDiscoveryFailed(type: String, code: Int) { address.complete(null) }
             override fun onStopDiscoveryFailed(type: String, code: Int) {}
@@ -129,6 +155,7 @@ class ShelfClient(private val context: Context, private val pairing: ShelfPairin
         return try {
             withTimeoutOrNull(5_000) { address.await() }
         } finally {
+            address.cancel()
             try { manager.stopServiceDiscovery(listener) } catch (_: IllegalArgumentException) { /* It never started. */ }
         }
     }

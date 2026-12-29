@@ -1,7 +1,6 @@
 package org.markdownshelf.reader
 
 import java.math.BigInteger
-import java.net.URI
 import java.nio.ByteBuffer
 import java.security.AlgorithmParameters
 import java.security.GeneralSecurityException
@@ -51,10 +50,24 @@ data class ShelfPairing(
         .put("hosts", JSONArray(hosts)).put("port", port).put("did", did).put("key", key)
 
     companion object {
+        private const val PREFIX = "mdshelf://pair?d="
+        private val serverID = Regex("[A-Za-z0-9-]{1,63}")
+        private val deviceID = Regex("[A-Fa-f0-9]{32}")
+
+        // v1 Mac codes contain a short list of numeric IPv4 addresses. Bonjour
+        // handles the case where none were available when the code was made.
+        private fun validHost(host: String): Boolean {
+            val parts = host.split('.')
+            return parts.size == 4 && parts.all { octet ->
+                octet.length in 1..3 && octet.all { it in '0'..'9' } &&
+                    (octet.length == 1 || octet.first() != '0') && octet.toInt() <= 255
+            }
+        }
+
         fun parse(text: String): ShelfPairing = try {
-            val uri = URI(text.trim())
-            require(uri.scheme == "mdshelf" && uri.host == "pair")
-            val value = uri.rawQuery.split("&").first { it.startsWith("d=") }.drop(2)
+            val code = text.trim()
+            require(code.length <= 4096 && code.startsWith(PREFIX))
+            val value = code.substring(PREFIX.length)
             fromJson(JSONObject(String(Base64.getUrlDecoder().decode(value))))
         } catch (_: Exception) {
             throw ShelfException.BadPairingCode()
@@ -62,13 +75,16 @@ data class ShelfPairing(
 
         fun fromJson(json: JSONObject): ShelfPairing {
             val hosts = json.getJSONArray("hosts")
+            require(hosts.length() <= 8 && json.get("v") == 1)
             val pairing = ShelfPairing(
-                json.getString("sid"), json.getString("name"), List(hosts.length()) { hosts.getString(it) },
-                json.getInt("port"), json.getString("did"), json.getString("key"),
+                json.get("sid") as String, json.get("name") as String, List(hosts.length()) { hosts.get(it) as String },
+                json.get("port") as Int, json.get("did") as String, json.get("key") as String,
             )
-            // The ID names a folder on this phone, so it can only be plain characters.
-            require(json.getInt("v") == 1 && Regex("[A-Za-z0-9-]+").matches(pairing.sid) && pairing.port in 1..65535)
-            require(pairing.deviceId.size == 16 && pairing.secret.size == 32)
+            // Server IDs name cache folders. GitHub has its own reserved folder.
+            require(serverID.matches(pairing.sid) && !pairing.sid.equals("github", ignoreCase = true))
+            require(pairing.name.isNotBlank() && pairing.name.toByteArray().size <= 255 && pairing.name.none(Char::isISOControl))
+            require(pairing.hosts.all(::validHost) && pairing.port in 1..65535)
+            require(deviceID.matches(pairing.did) && pairing.secret.size == 32)
             return pairing
         }
     }

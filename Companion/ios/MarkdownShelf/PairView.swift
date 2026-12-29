@@ -8,7 +8,7 @@ struct PairView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var code = ""
     @State private var message: String?
-    @State private var busy = false
+    @State private var pairingTask: Task<Void, Never>?
     @State private var camera = Self.hasCamera
 
     /// Apps on Apple Vision Pro can’t use the camera, so the code is pasted there.
@@ -33,28 +33,31 @@ struct PairView: View {
                 }
                 #endif
                 Section {
-                    TextField("Pairing code", text: $code)
+                    SecureField("Pairing code", text: $code)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .submitLabel(.go).onSubmit { pair(code) }
+                        .disabled(pairingTask != nil)
                     if !camera {
                         PasteButton(payloadType: String.self) { copied in
                             code = copied.first ?? ""
                             pair(code)
                         }
+                        .disabled(pairingTask != nil)
                     }
                 } header: { Text(camera ? "Or paste the code" : "Paste the code") } footer: {
                     Text(message ?? instructions)
                         .foregroundStyle(message == nil ? Color.secondary : Color.red)
                 }
-                if busy { ProgressView("Connecting to your Mac…") }
+                if pairingTask != nil { ProgressView("Connecting to your Mac…") }
             }
             .navigationTitle("Pair a Mac")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Pair") { pair(code) }.disabled(code.isEmpty || busy) }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { pairingTask?.cancel(); dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Pair") { pair(code) }.disabled(code.isEmpty || pairingTask != nil) }
             }
         }
+        .onDisappear { pairingTask?.cancel() }
     }
 
     private var instructions: String {
@@ -66,15 +69,16 @@ struct PairView: View {
     }
 
     private func pair(_ text: String) {
-        guard !busy else { return }
-        busy = true
+        guard pairingTask == nil else { return }
         message = nil
-        Task {
+        pairingTask = Task {
+            defer { pairingTask = nil }
             do {
-                try await library.pair(try ShelfPairing.parse(text))
-                dismiss()
-            } catch { message = error.shelfMessage }
-            busy = false
+                let pairing = try ShelfPairing.parse(text)
+                code = text // A scanned code can be retried after granting network access.
+                try await library.pair(pairing)
+                if !Task.isCancelled { dismiss() }
+            } catch { if !Task.isCancelled { message = error.shelfMessage } }
         }
     }
 }
@@ -97,32 +101,49 @@ private struct Scanner: UIViewControllerRepresentable {
         var found: (String) -> Void = { _ in }
         var denied: () -> Void = {}
         private let session = AVCaptureSession()
+        private let queue = DispatchQueue(label: "org.markdownshelf.scanner")
         private var preview: AVCaptureVideoPreviewLayer?
         private var lastCode: String?
+        private var visible = false
 
         override func viewDidLoad() {
             super.viewDidLoad()
             view.backgroundColor = .black
-            AVCaptureDevice.requestAccess(for: .video) { allowed in
-                DispatchQueue.main.async { allowed ? self.start() : self.denied() }
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            visible = true
+            AVCaptureDevice.requestAccess(for: .video) { [weak self] allowed in
+                DispatchQueue.main.async {
+                    guard let self, self.visible else { return }
+                    allowed ? self.start() : self.denied()
+                }
             }
         }
 
         private func start() {
+            if preview != nil { return startSession() }
             let output = AVCaptureMetadataOutput()
             guard let device = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: device),
-                  session.canAddInput(input), session.canAddOutput(output) else { return denied() }
+                  session.canAddInput(input) else { return denied() }
             session.addInput(input)
+            guard session.canAddOutput(output) else { return denied() }
             session.addOutput(output)
             output.setMetadataObjectsDelegate(self, queue: .main)
+            guard output.availableMetadataObjectTypes.contains(.qr) else { return denied() }
             output.metadataObjectTypes = [.qr]
             let layer = AVCaptureVideoPreviewLayer(session: session)
             layer.videoGravity = .resizeAspectFill
             layer.frame = view.bounds
             view.layer.addSublayer(layer)
             preview = layer
+            startSession()
+        }
+
+        private func startSession() {
             let session = session
-            DispatchQueue.global(qos: .userInitiated).async { session.startRunning() }
+            queue.async { session.startRunning() }
         }
 
         override func viewDidLayoutSubviews() {
@@ -130,14 +151,15 @@ private struct Scanner: UIViewControllerRepresentable {
             preview?.frame = view.bounds
         }
 
-        override func viewDidDisappear(_ animated: Bool) {
-            super.viewDidDisappear(animated)
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            visible = false
             let session = session
-            DispatchQueue.global(qos: .userInitiated).async { session.stopRunning() }
+            queue.async { session.stopRunning() }
         }
 
         func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput objects: [AVMetadataObject], from connection: AVCaptureConnection) {
-            guard let text = (objects.first as? AVMetadataMachineReadableCodeObject)?.stringValue, text != lastCode else { return }
+            guard visible, let text = (objects.first as? AVMetadataMachineReadableCodeObject)?.stringValue, text != lastCode else { return }
             lastCode = text
             found(text)
         }

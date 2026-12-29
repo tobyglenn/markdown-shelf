@@ -1,5 +1,24 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Export to Word includes local pictures only from the document's own folder and the folders inside it. A picture stored anywhere else is replaced by its description in square brackets, or by its address if it has none. Documents opened from GitHub never include files from this Mac
+- A Word export leaves out local pictures larger than 15 MB or 64 megapixels, and stops adding pictures at 128 MB or 4,096 pictures in total
+- The phone apps can't show pictures from the Mac or follow links to its documents when they are in a hidden folder or `node_modules` below the document's folder or project folder. A document you opened recently on the Mac still opens
+- A document open on a phone closes when the Mac no longer shares it, for example after it drops off the recent list and is not in a project folder
+- Sharing a document as a web page from a phone fails with a message when the page is too large: about 64 MB on iPhone and 32 MB on Android
+- Opening a repository so large that GitHub lists only part of it shows a message asking for the address of a file, instead of an incomplete list
+- GitHub addresses that aren't a repository, folder or file, such as an issues page, are refused instead of opening the repository
+- The phone apps leave out SVG and MathML code written directly in a document. SVG picture files still show
+- The iPhone app does not load files or pictures over 10 MB from GitHub, like the Android app
+
+### Fixed
+
+- Documents opened from GitHub or piped in show their preview right away
+- Exporting to HTML reports an error when the file can't be saved
+
 ## [1.0.2]
 
 ### Added

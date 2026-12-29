@@ -65,4 +65,19 @@ write_plist "<key>CFBundleBuildVersion</key><string>stale</string>
 <key>CFBundleVersion</key><string>0</string>"
 check "keys present"
 
+for ci in true false; do
+    write_plist "<key>CFBundleVersion</key><string>77</string>
+<key>CFBundleShortVersionString</key><string>1.2.3</string>"
+    CI="$ci" CONFIGURATION=AppStore MARKETING_VERSION=1.2.3 CURRENT_PROJECT_VERSION=77 \
+        TARGET_BUILD_DIR="$WORK_DIR" INFOPLIST_PATH="$PLIST_PATH" bash "$SCRIPT_DIR/update_build_number.sh"
+    test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")" = 77
+    test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")" = 1.2.3
+    echo "PASS (AppStore CI=$ci): processed numeric versions preserved"
+done
+if CONFIGURATION=AppStore MARKETING_VERSION=1.2.3.post1 CURRENT_PROJECT_VERSION=77 \
+        bash "$SCRIPT_DIR/update_build_number.sh" 2>/dev/null; then
+    echo "FAIL: non-numeric AppStore version accepted"
+    failures=$((failures + 1))
+fi
+
 exit $failures

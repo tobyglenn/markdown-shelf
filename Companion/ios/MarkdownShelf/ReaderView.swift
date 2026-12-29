@@ -12,6 +12,15 @@ struct ReaderView: View {
     @State private var problem: String?
     @State private var linkProblem: String?
     @State private var shared: SharedFile?
+    @State private var loadID = UUID()
+    @State private var reload = 0
+    @State private var shareTask: Task<Void, Never>?
+    @State private var linkTask: Task<Void, Never>?
+
+    private struct Revision: Equatable {
+        var stamp: [Double]?
+        var reload: Int
+    }
 
     var body: some View {
         PageView(page: page)
@@ -47,50 +56,74 @@ struct ReaderView: View {
                             share { try SharedFile(Data((document?.text ?? "").utf8), name: baseName + ".md") }
                         }
                     }
-                    .disabled(document == nil)
+                    .disabled(document == nil || shareTask != nil)
                 }
             }
-            .sheet(item: $shared) { ActivityView(url: $0.url).presentationDetents([.medium, .large]) }
-            .alert("Couldn’t open the link", isPresented: .constant(linkProblem != nil), presenting: linkProblem) { _ in
+            .sheet(item: $shared) { ActivityView(file: $0).presentationDetents([.medium, .large]) }
+            .alert("Couldn’t complete this action", isPresented: .constant(linkProblem != nil), presenting: linkProblem) { _ in
                 Button("OK") { linkProblem = nil }
             } message: { Text($0) }
             .onChange(of: scale) { page.setScale(scale) }
-            .onChange(of: library.stamp(source)) { Task { await load() } }
             .refreshable { await load() }
-            .task {
+            .task(id: Revision(stamp: library.stamp(source), reload: reload)) {
                 page.image = { [library, source] in try await library.image($0, for: source) }
-                page.openWeb = { openURL($0) }
-                page.openDocument = { target in
-                    Task {
-                        do { open(try await library.linked(target, from: source)) } catch { linkProblem = error.shelfMessage }
+                page.openWeb = { [openURL] in openURL($0) }
+                page.onTermination = { [binding = $reload] in binding.wrappedValue += 1 }
+                page.openDocument = { [library, source, open, task = $linkTask, problem = $linkProblem] target in
+                    task.wrappedValue?.cancel()
+                    task.wrappedValue = Task {
+                        do {
+                            let linked = try await library.linked(target, from: source)
+                            if !Task.isCancelled { open(linked) }
+                        } catch { if !Task.isCancelled { problem.wrappedValue = error.shelfMessage } }
                     }
                 }
-                if document == nil { await load() }
+                await load()
+            }
+            .onDisappear {
+                shareTask?.cancel()
+                linkTask?.cancel()
+                page.openDocument = { _ in }
+                page.openWeb = { _ in }
+                page.onTermination = {}
             }
     }
 
     private var baseName: String { (source.name as NSString).deletingPathExtension }
 
     private func load() async {
-        let updating = document != nil
+        let id = UUID()
+        loadID = id
         problem = nil
         do {
-            if document == nil, let saved = library.saved(source) {
+            if !page.ready, let saved = document ?? library.saved(source) {
                 try await page.show(saved.text, scale: scale)
+                guard loadID == id, !Task.isCancelled else { return }
                 document = saved
             }
             let loaded = try await library.load(source)
-            if loaded.text != document?.text { try await page.show(loaded.text, scale: scale, stay: document != nil) }
+            guard loadID == id, !Task.isCancelled else { return }
+            if loaded.text != document?.text || !page.ready {
+                try await page.show(loaded.text, scale: scale, stay: document != nil)
+            }
+            guard loadID == id, !Task.isCancelled else { return }
             document = loaded
         } catch is CancellationError {} catch {
-            if updating { return } // Keep showing what is already on screen.
+            guard loadID == id, !Task.isCancelled else { return }
             document = nil
             problem = error.shelfMessage
         }
     }
 
     private func share(_ make: @escaping @MainActor () async throws -> SharedFile) {
-        Task { do { shared = try await make() } catch { linkProblem = error.localizedDescription } }
+        guard shareTask == nil else { return }
+        shareTask = Task {
+            defer { shareTask = nil }
+            do {
+                let file = try await make()
+                if !Task.isCancelled { shared = file }
+            } catch { if !Task.isCancelled { linkProblem = error.localizedDescription } }
+        }
     }
 }
 
@@ -108,7 +141,7 @@ struct CreditsView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
                 .task {
-                    page.openWeb = { openURL($0) }
+                    page.openWeb = { [openURL] in openURL($0) }
                     let text = ["credits.md", "vendor/LICENSES.md"].compactMap(ReaderPage.bundled)
                     try? await page.show(text.map { String(decoding: $0, as: UTF8.self) }.joined(separator: "\n"), scale: 1)
                 }
@@ -116,21 +149,36 @@ struct CreditsView: View {
     }
 }
 
-struct SharedFile: Identifiable {
-    var url: URL
+final class SharedFile: Identifiable {
+    private static let root = URL.temporaryDirectory.appending(path: "ShelfExports", directoryHint: .isDirectory)
+    let url: URL
     var id: URL { url }
 
+    static func discardInterruptedExports() { try? FileManager.default.removeItem(at: root) }
+
     init(_ data: Data, name: String) throws {
-        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let folder = Self.root.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        url = folder.appending(path: name.replacingOccurrences(of: "/", with: "-"))
-        try data.write(to: url)
+        let file = name.replacingOccurrences(of: "/", with: "-")
+        url = folder.appending(component: file.isEmpty || file == "." || file == ".." ? "Document" : file)
+        do { try data.write(to: url, options: [.atomic, .completeFileProtection]) }
+        catch {
+            try? FileManager.default.removeItem(at: folder)
+            throw error
+        }
     }
+
+    deinit { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
 }
 
 private struct ActivityView: UIViewControllerRepresentable {
-    var url: URL
-    func makeUIViewController(context: Context) -> UIActivityViewController { .init(activityItems: [url], applicationActivities: nil) }
+    var file: SharedFile
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: [file.url], applicationActivities: nil)
+        // The activity can still be reading the file as the share sheet disappears.
+        controller.completionWithItemsHandler = { [file] _, _, _, _ in withExtendedLifetime(file) {} }
+        return controller
+    }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
@@ -140,9 +188,30 @@ private struct PageView: UIViewRepresentable {
     func updateUIView(_ view: WKWebView, context: Context) {}
 }
 
+/// WebKit retains the scheme handler. Keep its reference back to the reader weak
+/// so closing a document releases its web view, content and callbacks.
+@MainActor private final class ReaderSchemeHandler: NSObject, WKURLSchemeHandler {
+    weak var page: ReaderPage?
+    init(_ page: ReaderPage) { self.page = page }
+
+    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        guard let page else { return task.didFailWithError(URLError(.cancelled)) }
+        page.start(task)
+    }
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) { page?.stop(task) }
+}
+
+private final class PaperRenderer: UIPrintPageRenderer {
+    override var paperRect: CGRect {
+        let metric = Locale.current.measurementSystem == .metric
+        return CGRect(x: 0, y: 0, width: metric ? 595 : 612, height: metric ? 842 : 792)
+    }
+    override var printableRect: CGRect { paperRect.insetBy(dx: 48, dy: 48) }
+}
+
 /// The web view that draws a document. Everything it loads goes through this
 /// object, which serves the bundled page and the document's own images.
-@MainActor final class ReaderPage: NSObject, WKNavigationDelegate, WKURLSchemeHandler {
+@MainActor final class ReaderPage: NSObject, WKNavigationDelegate {
     private static let start = URL(string: "shelf://app/reader.html")!
     private static let assets = "shelf://image/"
     private static let links = "shelf://link/"
@@ -150,10 +219,11 @@ private struct PageView: UIViewRepresentable {
     var image: (String) async throws -> (data: Data, mime: String) = { _ in throw ShelfError.closed }
     var openWeb: (URL) -> Void = { _ in }
     var openDocument: (String) -> Void = { _ in }
+    var onTermination: () -> Void = {}
 
     private(set) lazy var view: WKWebView = {
         let configuration = WKWebViewConfiguration()
-        configuration.setURLSchemeHandler(self, forURLScheme: "shelf")
+        configuration.setURLSchemeHandler(ReaderSchemeHandler(self), forURLScheme: "shelf")
         configuration.websiteDataStore = .nonPersistent()
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = self
@@ -161,18 +231,18 @@ private struct PageView: UIViewRepresentable {
         view.backgroundColor = .clear
         return view
     }()
-    private var loading: CheckedContinuation<Void, Error>?
-    private var ready = false
+    private var loading: [CheckedContinuation<Void, Error>] = []
+    private(set) var ready = false
     private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
 
     func show(_ text: String, scale: Double, stay: Bool = false) async throws {
         if !ready {
             try await withCheckedThrowingContinuation { done in
-                loading = done
-                view.load(URLRequest(url: Self.start))
+                loading.append(done)
+                if loading.count == 1, view.load(URLRequest(url: Self.start)) == nil { fail(URLError(.cannotLoadFromNetwork)) }
             }
-            ready = true
         }
+        try Task.checkCancellation()
         _ = try await view.callAsyncJavaScript("return showMarkdown(text, { assets, links, scale, stay })",
                                                arguments: ["text": text, "assets": Self.assets, "links": Self.links, "scale": scale, "stay": stay], contentWorld: .page)
     }
@@ -182,40 +252,66 @@ private struct PageView: UIViewRepresentable {
     // MARK: Sharing
 
     func pdf(named name: String) throws -> SharedFile {
-        let renderer = UIPrintPageRenderer()
+        let renderer = PaperRenderer()
         renderer.addPrintFormatter(view.viewPrintFormatter(), startingAtPageAt: 0)
-        let metric = Locale.current.measurementSystem == .metric
-        let paper = CGRect(x: 0, y: 0, width: metric ? 595 : 612, height: metric ? 842 : 792)
-        renderer.setValue(paper, forKey: "paperRect")
-        renderer.setValue(paper.insetBy(dx: 48, dy: 48), forKey: "printableRect")
         let data = NSMutableData()
-        UIGraphicsBeginPDFContextToData(data, paper, nil)
+        UIGraphicsBeginPDFContextToData(data, renderer.paperRect, nil)
         renderer.prepare(forDrawingPages: NSRange(location: 0, length: renderer.numberOfPages))
         for number in 0 ..< renderer.numberOfPages {
             UIGraphicsBeginPDFPage()
             renderer.drawPage(at: number, in: UIGraphicsGetPDFContextBounds())
         }
         UIGraphicsEndPDFContext()
+        guard renderer.numberOfPages > 0 else { throw CocoaError(.fileWriteUnknown) }
         return try SharedFile(data as Data, name: name + ".pdf")
     }
 
     /// One file with the styles and local images inside it.
     func html(named name: String) async throws -> SharedFile {
-        var body = try await view.evaluateJavaScript("exportedBody()") as? String ?? ""
-        for match in Set(body.matches(of: /shelf:\/\/image\/([^"]+)/).map { String($0.1) }) {
-            guard let path = match.removingPercentEncoding, let picture = try? await image(path) else { continue }
-            body = body.replacingOccurrences(of: "\"\(Self.assets)\(match)\"",
-                                             with: "\"data:\(picture.mime);base64,\(picture.data.base64EncodedString())\"")
-        }
+        // Only the renderer knows which relative images came from the document.
+        // Never fetch private-scheme URLs found in code examples or other attributes.
+        let marker = "shelf-export-\(UUID().uuidString)-"
+        let export = try await view.callAsyncJavaScript("return exportedDocument(marker)",
+                                                        arguments: ["marker": marker], contentWorld: .page)
+        guard let content = export as? [String: Any], let body = content["body"] as? String,
+              let sources = content["sources"] as? [String] else { throw CocoaError(.fileWriteUnknown) }
         let styles = ["vendor/highlight.css", "reader.css"].compactMap { Self.bundled($0) }.map { String(decoding: $0, as: UTF8.self) }
         let title = name.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
-        let page = """
+        let header = """
         <!DOCTYPE html>
         <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+        <meta name="referrer" content="no-referrer">
         <title>\(title)</title><style>\(styles.joined(separator: "\n"))</style></head>
-        <body><main>\(body)</main></body></html>
+        <body><main>
         """
-        return try SharedFile(Data(page.utf8), name: name + ".html")
+        var data = Data(header.utf8)
+        let parts = body.components(separatedBy: " src=\"\(marker)")
+        data.append(contentsOf: parts[0].utf8)
+        var attributes: [Int: Data] = [:]
+        for part in parts.dropFirst() {
+            try Task.checkCancellation()
+            guard let end = part.firstIndex(of: "\""), let index = Int(part[..<end]), sources.indices.contains(index)
+            else { throw CocoaError(.fileWriteUnknown) }
+            // Strip the source and leave the descriptive alt text if the image is unavailable.
+            if attributes[index] == nil {
+                if let picture = try? await image(sources[index]), SavedFiles.isImage(picture.mime) {
+                    attributes[index] = Data(" src=\"data:\(picture.mime);base64,".utf8) + picture.data.base64EncodedData() + Data([34])
+                } else { attributes[index] = Data() }
+            }
+            if let attribute = attributes[index] {
+                guard data.count + attribute.count <= 64 * 1024 * 1024 else { throw ExportTooLarge() }
+                data.append(attribute)
+            }
+            data.append(contentsOf: part[part.index(after: end)...].utf8)
+        }
+        try Task.checkCancellation()
+        data.append(contentsOf: "</main></body></html>".utf8)
+        return try SharedFile(data, name: name + ".html")
+    }
+
+    private struct ExportTooLarge: LocalizedError {
+        var errorDescription: String? { "The embedded images make this web page too large. Try sharing the Markdown file." }
     }
 
     // MARK: Loading
@@ -240,8 +336,8 @@ private struct PageView: UIViewRepresentable {
         }
     }
 
-    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
-        guard let url = task.request.url else { return }
+    fileprivate func start(_ task: WKURLSchemeTask) {
+        guard let url = task.request.url else { return task.didFailWithError(URLError(.badURL)) }
         let key = ObjectIdentifier(task)
         tasks[key] = Task { [weak self] in
             var result: (data: Data, mime: String)?
@@ -261,21 +357,29 @@ private struct PageView: UIViewRepresentable {
         }
     }
 
-    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {
+    fileprivate func stop(_ task: WKURLSchemeTask) {
         tasks.removeValue(forKey: ObjectIdentifier(task))?.cancel()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        loading?.resume()
-        loading = nil
+        ready = true
+        loading.forEach { $0.resume() }
+        loading.removeAll()
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fail(error) }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { fail(error) }
 
     private func fail(_ error: Error) {
-        loading?.resume(throwing: error)
-        loading = nil
+        ready = false
+        loading.forEach { $0.resume(throwing: error) }
+        loading.removeAll()
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        let wasReady = ready
+        fail(URLError(.networkConnectionLost))
+        if wasReady { onTermination() }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {

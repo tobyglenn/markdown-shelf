@@ -16,17 +16,46 @@ import Network
         var expires: Date?
     }
 
-    private struct Settings: Codable {
-        var enabled = false
+    struct Settings: Codable {
+        var enabled = false {
+            didSet { if !enabled { endPairing() } }
+        }
         var serverID = ShelfServer.random(8).shelfHex
         var idKey = ShelfServer.random(32)
         var phones: [Phone] = []
+
+        // An unused QR code is valid only while its pairing window is open.
+        // Never save its credentials to disk or revive those saved by older builds.
+        var persistent: Settings {
+            var copy = self
+            copy.endPairing()
+            return copy
+        }
+
+        mutating func beginPairing(now: Date = Date()) -> Phone? {
+            guard enabled else { return nil }
+            endPairing()
+            let phone = Phone(id: ShelfServer.random(16).shelfHex, name: "Phone",
+                              secret: ShelfServer.random(32).shelfBase64URL,
+                              lastSeen: nil, expires: now.addingTimeInterval(600))
+            phones.append(phone)
+            return phone
+        }
+
+        mutating func endPairing() { phones.removeAll { $0.expires != nil } }
+
+        func activePhone(_ id: String, now: Date = Date()) -> Phone? {
+            guard enabled else { return nil }
+            return phones.first { $0.id == id && ($0.expires ?? .distantFuture) > now }
+        }
     }
 
     @Published private(set) var enabled = false
     @Published private(set) var phones: [Phone] = []
     @Published private(set) var status = "Off"
     @Published private(set) var pairing: ShelfPairing?
+    @Published private(set) var readyPort: UInt16?
+    @Published private(set) var saveError: String?
 
     private let queue = DispatchQueue(label: "org.markdownshelf.server")
     private var settings = Settings()
@@ -42,18 +71,34 @@ import Network
     /// Readable only by this user. Any program that could read it could also
     /// read the documents it protects, so the keychain would add only prompts.
     private static let settingsURL: URL = {
+        // The Debug app can run alongside a production install. Never share a
+        // pairing store (or start serving production phones) during its tests.
+        let name = Bundle.main.infoDictionary?["CFBundleName"] as? String ?? "Markdown Shelf"
+        let supportName = Bundle.main.bundleIdentifier?.hasSuffix("-debug") == true ? name + " Debug" : name
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent(Bundle.main.infoDictionary?["CFBundleName"] as? String ?? "Markdown Shelf", isDirectory: true)
+            .appendingPathComponent(supportName, isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder.appendingPathComponent("phones.json")
     }()
 
-    private var computerName: String { Host.current().localizedName ?? "Mac" }
+    // Both readers limit the UTF-8 length of names in pairing codes.
+    static func displayName(_ name: String?, fallback: String) -> String {
+        let clean = (name ?? "").components(separatedBy: .controlCharacters).joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        var result = ""
+        for character in clean {
+            guard result.utf8.count + character.utf8.count <= 255 else { break }
+            result.append(character)
+        }
+        return result.isEmpty ? fallback : result
+    }
+
+    private var computerName: String { Self.displayName(Host.current().localizedName, fallback: "Mac") }
 
     private override init() {
         super.init()
         if let data = try? Data(contentsOf: Self.settingsURL),
-           let saved = try? JSONDecoder().decode(Settings.self, from: data) { settings = saved }
+           let saved = try? JSONDecoder().decode(Settings.self, from: data) { settings = saved.persistent }
         library = ShelfLibrary(
             name: computerName, idKey: settings.idKey,
             recents: { DispatchQueue.main.sync { Self.recents() } },
@@ -69,16 +114,23 @@ import Network
 
     /// Main thread only.
     private func save() {
-        settings.phones.removeAll { ($0.expires ?? .distantFuture) < Date() }
-        guard let data = try? JSONEncoder().encode(settings) else { return }
-        let path = Self.settingsURL.path
-        if !FileManager.default.fileExists(atPath: path) {
-            FileManager.default.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o600])
+        let saved = settings.persistent
+        phones = saved.phones
+        do {
+            let data = try JSONEncoder().encode(saved)
+            let path = Self.settingsURL.path
+            if !FileManager.default.fileExists(atPath: path) {
+                FileManager.default.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o600])
+            }
+            try data.write(to: Self.settingsURL, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+            saveError = nil
+        } catch {
+            saveError = "Couldn’t save sharing changes. Earlier settings may return when you restart. " + error.localizedDescription
         }
-        try? data.write(to: Self.settingsURL, options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
-        phones = settings.phones.filter { $0.expires == nil }
     }
+
+    func retrySave() { save() }
 
     @objc func startIfEnabled() {
         if settings.enabled { start() }
@@ -104,12 +156,20 @@ import Network
             let listener = try NWListener(using: .tcp, on: port)
             listener.service = NWListener.Service(name: settings.serverID, type: ShelfWire.serviceType)
             listener.newConnectionHandler = { [weak self] in self?.accept($0) }
-            listener.stateUpdateHandler = { [weak self] state in
+            listener.stateUpdateHandler = { [weak self, weak listener] state in
                 DispatchQueue.main.async {
-                    guard let self = self, self.listener === listener else { return }
+                    guard let self = self, let listener = listener, self.listener === listener else { return }
                     switch state {
-                    case .ready: self.status = "Ready for your phone"
+                    case .ready:
+                        self.readyPort = listener.port?.rawValue
+                        self.status = "Ready for your phone"
+                    case .waiting(let error) where error != .posix(.EADDRINUSE):
+                        self.readyPort = nil
+                        self.endPairing()
+                        self.status = error.localizedDescription
                     case .failed(let error), .waiting(let error):
+                        self.readyPort = nil
+                        self.endPairing()
                         listener.cancel()
                         if port != .any { self.listen(on: .any) } else { self.status = error.localizedDescription }
                     default: break
@@ -126,6 +186,7 @@ import Network
     private func stop() {
         listener?.cancel()
         listener = nil
+        readyPort = nil
         queue.async {
             self.connections.values.forEach { $0.close() }
             self.connections = [:]
@@ -140,19 +201,17 @@ import Network
     // MARK: Pairing
 
     func beginPairing() {
-        settings.phones.removeAll { $0.expires != nil }
-        let phone = Phone(id: Self.random(16).shelfHex, name: "Phone", secret: Self.random(32).shelfBase64URL,
-                          lastSeen: nil, expires: Date().addingTimeInterval(600))
-        settings.phones.append(phone)
-        save()
+        guard let port = readyPort, let phone = settings.beginPairing() else { return }
         pairing = ShelfPairing(sid: settings.serverID, name: computerName, hosts: Self.addresses(),
-                               port: listener?.port?.rawValue ?? ShelfWire.defaultPort, did: phone.id, key: phone.secret)
+                               port: port, did: phone.id, key: phone.secret)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 600) { [weak self, id = phone.id] in
+            if self?.pairing?.did == id { self?.endPairing() }
+        }
     }
 
     func endPairing() {
         pairing = nil
-        settings.phones.removeAll { $0.expires != nil }
-        save()
+        settings.endPairing()
     }
 
     func remove(_ phone: Phone) {
@@ -190,15 +249,14 @@ import Network
 
     fileprivate func secret(for id: String) -> Data? {
         DispatchQueue.main.sync {
-            settings.phones.first { $0.id == id && ($0.expires ?? .distantFuture) > Date() }
-                .flatMap { Data(shelfBase64URL: $0.secret) }
+            settings.activePhone(id).flatMap { Data(shelfBase64URL: $0.secret) }
         }
     }
 
     /// Called after the phone has proved it holds the secret.
     fileprivate func answer(_ request: ShelfMessage, from id: String) -> ShelfMessage {
         if request.header["op"] as? String == "hello" {
-            let name = String((request.header["device"] as? String ?? "Phone").prefix(60))
+            let name = Self.displayName(request.header["device"] as? String, fallback: "Phone")
             DispatchQueue.main.sync {
                 guard let i = settings.phones.firstIndex(where: { $0.id == id }) else { return }
                 if settings.phones[i].expires != nil { pairing = nil }
@@ -277,6 +335,7 @@ import Network
 
         private func handle(_ payload: Data) {
             guard let server = server, let session = session, let request = try? session.open(payload) else { return close() }
+            guard verified || request.header["op"] as? String == "hello" else { return close() }
             verified = true
             guard server.secret(for: phoneID) != nil, let frame = try? session.seal(server.answer(request, from: phoneID))
             else { return close() }

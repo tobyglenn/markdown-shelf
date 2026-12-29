@@ -33,6 +33,10 @@ private struct ShelfView: View {
                 Text(server.enabled ? server.status : "Paired phones can read your recent files and project folders while this app is open on the same network. They can’t change anything.")
                     .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            if let error = server.saveError {
+                Text(error).foregroundColor(.red).fixedSize(horizontal: false, vertical: true)
+                Button("Try Saving Again") { server.retrySave() }
+            }
             if server.enabled {
                 if let pairing = server.pairing, let url = pairing.url {
                     HStack(alignment: .top, spacing: 16) {
@@ -52,10 +56,10 @@ private struct ShelfView: View {
                         }
                     }
                 } else {
-                    Button("Pair a Phone…") { server.beginPairing() }
+                    Button("Pair a Phone…") { server.beginPairing() }.disabled(server.readyPort == nil)
                 }
                 section("Phones", empty: "No phones paired yet.", server.phones) { phone in
-                    Text(phone.name)
+                    Text(phone.name).lineLimit(1).help(phone.name)
                     if let seen = phone.lastSeen {
                         Text(seen, style: .date).foregroundColor(.secondary)
                     }
@@ -64,7 +68,7 @@ private struct ShelfView: View {
                 }
                 section("Project folders", empty: "Folders you open with File > Open Folder appear here.",
                         folders.map(Folder.init)) { folder in
-                    Text(folder.url.lastPathComponent).help(folder.url.path)
+                    Text(folder.url.lastPathComponent).lineLimit(1).help(folder.url.path)
                     Spacer()
                     Button("Stop Sharing") {
                         FolderAccess.shared.forgetProject(folder.url)
@@ -91,7 +95,17 @@ private struct ShelfView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.headline)
             if items.isEmpty { Text(empty).foregroundColor(.secondary) }
-            ForEach(items) { item in HStack { row(item) } }
+            if items.count > 4 {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(items) { item in HStack { row(item) } }
+                    }
+                    .padding(.trailing, 12)
+                }
+                .frame(height: 120)
+            } else {
+                ForEach(items) { item in HStack { row(item) } }
+            }
         }
     }
 

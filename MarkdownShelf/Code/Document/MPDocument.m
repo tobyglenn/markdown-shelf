@@ -571,7 +571,11 @@ static BOOL MPScanFenceMarker(NSString *line, unichar *outChar, NSUInteger *outL
 
 - (void)setMarkdown:(NSString *)markdown
 {
-    self.editor.string = markdown;
+    // Assigning NSTextView.string doesn't send a text-change notification.
+    // Use the document load path so a GitHub or piped import renders whether
+    // it arrives before the nib loads or after the initial page is ready.
+    self.loadedString = markdown ?: (self.editor ? @"" : nil);
+    [self reloadFromLoadedString];
 }
 
 - (NSString *)html
@@ -2655,8 +2659,10 @@ static BOOL MPScanFenceMarker(NSString *line, unichar *outChar, NSUInteger *outL
             if (strongSelf.remoteBaseURL)
                 html = [MPGitHubOpener HTML:html
                     resolvingImagesAgainstURL:strongSelf.remoteBaseURL];
-            [html writeToURL:url atomically:NO encoding:NSUTF8StringEncoding
-                       error:NULL];
+            NSError *error = nil;
+            if (![html writeToURL:url atomically:YES encoding:NSUTF8StringEncoding error:&error])
+                [strongSelf presentError:error ?: [NSError errorWithDomain:NSCocoaErrorDomain
+                                                                     code:NSFileWriteUnknownError userInfo:nil]];
         }];
     }];
 }
@@ -2681,7 +2687,7 @@ static BOOL MPScanFenceMarker(NSString *line, unichar *outChar, NSUInteger *outL
             NSData *data = [MPWordExporter
                 documentDataForHTML:strongSelf.renderer.currentHtml
                               title:strongSelf.presumedFileName ?: @""
-                            baseURL:strongSelf.fileURL error:&error];
+                            baseURL:strongSelf.remoteBaseURL ?: strongSelf.fileURL error:&error];
             if (![data writeToURL:url options:NSDataWritingAtomic error:&error])
                 [strongSelf presentError:error];
         }];

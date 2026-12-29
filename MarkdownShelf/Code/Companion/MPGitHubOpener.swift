@@ -1,24 +1,43 @@
 import SwiftUI
 
-@objc(MPGitHubOpener) final class GitHubOpener: NSObject {
+@objc(MPGitHubOpener) final class GitHubOpener: NSObject, NSWindowDelegate {
     @objc(sharedOpener) static let shared = GitHubOpener()
     private var window: NSWindow?
+    private var request: Task<Void, Never>?
 
     @objc func showWindow() {
         if window == nil {
-            let controller = NSHostingController(rootView: GitHubView { [weak self] in self?.window?.close() })
+            let controller = NSHostingController(rootView: GitHubView(opener: self))
             let window = NSWindow(contentViewController: controller)
             window.title = "Open from GitHub"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
+            window.delegate = self
             window.center()
             self.window = window
         }
         window?.makeKeyAndOrderFront(nil)
     }
 
+    func close() { window?.close() }
+
+    func windowWillClose(_ notification: Notification) {
+        request?.cancel()
+        request = nil
+        window = nil
+    }
+
+    func perform(_ work: @escaping @MainActor () async -> Void) {
+        request?.cancel()
+        request = Task { @MainActor in
+            guard !Task.isCancelled else { return }
+            await work()
+        }
+    }
+
     @MainActor static func open(_ location: GitHubLocation) async throws {
         let text = try await GitHubClient.text(of: location)
+        try Task.checkCancellation()
         guard let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as? MPDocument
         else { return }
         document.displayName = (location.path as NSString).lastPathComponent
@@ -46,7 +65,7 @@ import SwiftUI
 }
 
 private struct GitHubView: View {
-    var close: () -> Void
+    let opener: GitHubOpener
     @State private var address = ""
     @State private var location: GitHubLocation?
     @State private var files: [String] = []
@@ -58,17 +77,24 @@ private struct GitHubView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Paste the address of a Markdown file, a folder or a public repository.")
             HStack {
-                TextField("Address", text: $address, prompt: Text(verbatim: "owner/repo or https://github.com/…")).onSubmit(find)
+                TextField("Address", text: $address, prompt: Text(verbatim: "owner/repo or https://github.com/…"))
+                    .onSubmit(find).disabled(busy)
+                    .onChange(of: address) { _ in
+                        location = nil
+                        files = []
+                        selection = nil
+                        message = nil
+                    }
                 Button("Find", action: find).disabled(busy || address.isEmpty)
             }
             if !files.isEmpty {
-                List(files, id: \.self, selection: $selection) { Text($0) }.frame(height: 220)
+                List(files, id: \.self, selection: $selection) { Text($0) }.frame(height: 220).disabled(busy)
             }
             HStack {
                 if busy { ProgressView().controlSize(.small) }
                 if let message = message { Text(message).foregroundColor(.secondary) }
                 Spacer()
-                Button("Cancel", action: close).keyboardShortcut(.cancelAction)
+                Button("Cancel", action: opener.close).keyboardShortcut(.cancelAction)
                 if !files.isEmpty {
                     Button("Open") { openSelection() }.disabled(selection == nil || busy)
                 }
@@ -79,6 +105,7 @@ private struct GitHubView: View {
     }
 
     private func find() {
+        guard !busy else { return }
         files = []
         selection = nil
         guard let parsed = GitHubLocation.parse(address) else {
@@ -89,9 +116,11 @@ private struct GitHubView: View {
         run {
             if parsed.isFile {
                 try await GitHubOpener.open(parsed)
-                close()
+                opener.close()
             } else {
-                files = try await GitHubClient.markdownFiles(in: parsed)
+                let result = try await GitHubClient.markdownFiles(in: parsed)
+                try Task.checkCancellation()
+                files = result
                 selection = files.first
                 message = files.isEmpty ? "There are no Markdown files there." : nil
             }
@@ -102,15 +131,17 @@ private struct GitHubView: View {
         guard let location = location, let path = selection else { return }
         run {
             try await GitHubOpener.open(location.file(path, ref: location.ref ?? "HEAD"))
-            close()
+            opener.close()
         }
     }
 
     private func run(_ work: @escaping @MainActor () async throws -> Void) {
         busy = true
         message = nil
-        Task { @MainActor in
-            do { try await work() } catch { message = error.localizedDescription }
+        opener.perform {
+            do { try await work() } catch {
+                if !Task.isCancelled { message = error.localizedDescription }
+            }
             busy = false
         }
     }

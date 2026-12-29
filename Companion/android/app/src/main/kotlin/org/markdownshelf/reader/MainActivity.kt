@@ -3,7 +3,6 @@ package org.markdownshelf.reader
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.text.format.DateUtils
 import androidx.activity.ComponentActivity
@@ -26,8 +25,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -49,6 +50,8 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,6 +69,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.CancellationException
@@ -77,20 +81,22 @@ class MainActivity : ComponentActivity() {
     private val library: Library by viewModels()
     private var offered by mutableStateOf<Result<ShelfPairing>?>(null)
 
-    override fun onCreate(state: Bundle?) {
-        super.onCreate(state)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (state == null) accept(intent)
+        if (savedInstanceState == null) accept(intent)
         setContent {
             ShelfTheme {
-                BackHandler(library.screens.size > 1) { library.screens.removeAt(library.screens.lastIndex) }
+                BackHandler(library.screens.size > 1, library::back)
                 when (val screen = library.screens.last()) {
                     Screen.Home -> HomeScreen(library)
                     is Screen.Folder -> FolderScreen(library, screen)
-                    is Screen.Document -> ReaderScreen(library, screen.source)
+                    // A linked document needs a new AndroidView, not the WebView
+                    // that was just destroyed along with the preceding page.
+                    is Screen.Document -> key(screen.source) { ReaderScreen(library, screen.source) }
                     Screen.Credits -> CreditsScreen(library)
                 }
-                offered?.let { offer -> OfferedPairing(library, offer) { offered = null } }
+                offered?.let { offer -> key(offer) { OfferedPairing(library, offer) { offered = null } } }
             }
         }
     }
@@ -171,7 +177,7 @@ fun ShelfScaffold(title: String, back: (() -> Unit)?, actions: @Composable () ->
 private const val PRIVACY_POLICY = "https://github.com/tobyglenn/markdown-shelf/blob/main/PRIVACY.md"
 
 private fun Context.openWeb(address: String) {
-    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address))) } catch (_: ActivityNotFoundException) {}
+    try { startActivity(Intent(Intent.ACTION_VIEW, address.toUri())) } catch (_: ActivityNotFoundException) {}
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -267,6 +273,7 @@ private fun Note(text: String) =
 private fun MacHeader(library: Library, mac: PairedMac) {
     var menu by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
     val name = mac.pairing.name
     Row(verticalAlignment = Alignment.CenterVertically) {
         Header(name, Modifier.weight(1f))
@@ -282,14 +289,22 @@ private fun MacHeader(library: Library, mac: PairedMac) {
         onDismissRequest = { confirming = false },
         title = { Text("Forget $name?") },
         text = { Text("Its saved copies are deleted from this phone. Files on the Mac aren’t affected.") },
-        confirmButton = { TextButton({ confirming = false; library.forget(mac.pairing.sid) }) { Text("Forget This Mac") } },
+        confirmButton = {
+            TextButton({
+                confirming = false
+                try { library.forget(mac.pairing.sid) } catch (error: StorageException) { problem = error.shelfMessage }
+            }) { Text("Forget This Mac") }
+        },
         dismissButton = { TextButton({ confirming = false }) { Text("Cancel") } },
     )
+    problem?.let {
+        AlertDialog({ problem = null }, confirmButton = { TextButton({ problem = null }) { Text("OK") } }, text = { Text(it) })
+    }
 }
 
 @Composable
 fun Message(title: String, detail: String, modifier: Modifier = Modifier, actions: @Composable () -> Unit) = Column(
-    modifier.padding(32.dp), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
+    modifier.verticalScroll(rememberScrollState()).padding(32.dp), Arrangement.spacedBy(12.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
 ) {
     Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
     Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
@@ -298,20 +313,23 @@ fun Message(title: String, detail: String, modifier: Modifier = Modifier, action
 
 @Composable
 private fun FolderScreen(library: Library, screen: Screen.Folder) {
-    var items by remember(screen) { mutableStateOf<List<ShelfItem>?>(null) }
+    var folder by remember(screen) { mutableStateOf<LoadedFolder?>(null) }
     var problem by remember(screen) { mutableStateOf<String?>(null) }
-    var attempts by remember(screen) { mutableStateOf(0) }
+    var attempts by remember(screen) { mutableIntStateOf(0) }
     LaunchedEffect(screen, attempts, library.checks) {
-        val failure = attempt { items = library.contents(screen.server, screen.item.id) }
-        problem = if (items == null) failure else null
+        problem = null
+        problem = attempt { folder = library.contents(screen.server, screen.item.id) }
     }
-    ShelfScaffold(screen.item.name, back = { library.screens.removeAt(library.screens.lastIndex) }) { modifier ->
-        val found = items
+    ShelfScaffold(screen.item.name, back = library::back) { modifier ->
+        val found = folder
         when {
             problem != null -> Message("Couldn’t open this folder", problem.orEmpty(), modifier) { Button({ attempts++ }) { Text("Try Again") } }
             found == null -> Box(modifier, Alignment.Center) { CircularProgressIndicator() }
-            found.isEmpty() -> Message("No Markdown files", "This folder has nothing to read.", modifier) {}
-            else -> LazyColumn(modifier) { fileRows(screen.server, found, library) }
+            found.items.isEmpty() -> Message("No Markdown files", "This folder has nothing to read.", modifier) {}
+            else -> LazyColumn(modifier) {
+                if (found.isSavedCopy) item { Note("Showing the saved folder. Only files saved on this phone are available offline.") }
+                fileRows(screen.server, found.items, library)
+            }
         }
     }
 }
@@ -319,7 +337,8 @@ private fun FolderScreen(library: Library, screen: Screen.Folder) {
 @Composable
 private fun PairDialog(library: Library, close: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var code by rememberSaveable { mutableStateOf("") }
+    // Never put a pairing secret into an Activity saved-state bundle.
+    var code by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     fun pair(text: String) {
@@ -337,14 +356,14 @@ private fun PairDialog(library: Library, close: () -> Unit) {
         onDismissRequest = close,
         title = { Text("Pair a Mac") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("On your Mac, choose File > Read on Your Phone.")
                 Button({
                     scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setOrientationLocked(false)
                         .setBeepEnabled(false).setPrompt("Point the camera at the code on your Mac"))
                 }, Modifier.fillMaxWidth(), enabled = !busy) { Text("Scan the Code") }
                 OutlinedTextField(
-                    code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Or paste the code") }, singleLine = true, isError = problem != null,
+                    code, { code = it; problem = null }, Modifier.fillMaxWidth(), label = { Text("Or paste the code") }, singleLine = true, isError = problem != null,
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { pair(code) }),
                 )
@@ -372,6 +391,7 @@ private fun GitHubDialog(library: Library, close: () -> Unit) {
     fun find() {
         if (busy) return
         files = emptyList()
+        problem = null
         val parsed = GitHubLocation.parse(address) ?: run { problem = "That isn’t a GitHub file or repository address."; return }
         if (parsed.isFile) return open(parsed)
         location = parsed
@@ -388,7 +408,8 @@ private fun GitHubDialog(library: Library, close: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    address, { address = it }, Modifier.fillMaxWidth(), label = { Text("owner/repo or address") }, singleLine = true, isError = problem != null,
+                    address, { address = it; files = emptyList(); problem = null }, Modifier.fillMaxWidth(), label = { Text("owner/repo or address") },
+                    enabled = !busy, singleLine = true, isError = problem != null,
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { find() }),
                 )
